@@ -44,8 +44,18 @@ assert.equal(ensureLeadingH1(`# ${kw}\n\nbody`, 'Real T', kw), '# Real T\n\nbody
 assert.equal(ensureLeadingH1('# Good\n\nbody', 'Other', kw), '# Good\n\nbody')
 assert.equal(ensureLeadingH1(`<h1>${kw}</h1>x`, 'A & B', kw), '<h1>A &amp; B</h1>x')
 
+// 2b) 正文 XSS：提示词里混着公开新闻标题/摘要，可能被注入原始 HTML，渲染前必须清掉
+const { renderArticleHtml } = await import('../src/lib/article.js')
+const evilHtml = renderArticleHtml('# T\n\n<img src=x onerror=alert(1)>\n\n<a href=javascript:alert(2)>x</a>\n\n<svg onload=alert(3)></svg>\n\n<script>alert(4)</script>')
+assert.ok(!/onerror|onload|javascript:|<script/i.test(evilHtml))
+assert.ok(!renderArticleHtml('<style>body{color:red}</style>').includes('<style'))
+// 正常配图与外链不受影响
+const goodHtml = renderArticleHtml('# T\n\n![a](https://cdn.example.com/a.jpg)\n\n[x](https://example.com)')
+assert.ok(goodHtml.includes('src="https://cdn.example.com/a.jpg"'))
+assert.ok(goodHtml.includes('href="https://example.com"'))
+
 // 3) 模型与账号：质量/实测表现排序；Key 去重；仅账号限制触发换 Key
-const { orderModels, scoreArticleQuality, getOpenRouterApiKeys, shouldSwitchAccount, generateSEOArticle, getAccountRunStats, buildMetaDescription, isUsableFreeModel, getModelTiming } =
+const { orderModels, scoreArticleQuality, getOpenRouterApiKeys, shouldSwitchAccount, generateSEOArticle, getAccountRunStats, buildMetaDescription, isUsableFreeModel, getModelTiming, getModelRunStats, resetRunState } =
   await import('../src/lib/seo/generator.js')
 // 免费池里必须带 tools 数组才能回答的 toolcall 类、非文本类都不能进候选
 assert.equal(isUsableFreeModel('z-ai/glm-5.3:free'), true)
@@ -293,7 +303,12 @@ try {
   // 时间去向计时：3 次生成 = 第 1 次主 Key 402 换 Key（2 次尝试）+ 后两次各 1 次，摘要里不能是 0
   const timing = getModelTiming()
   assert.equal(timing.attempts, 4)
-  assert.ok(timing.modelMs >= 0 && timing.telemetryMs >= 0 && timing.researchMs >= 0)
+  assert.ok(timing.modelMs >= 0 && timing.researchMs >= 0)
+  // 每次请求都要清零：热实例复用模块状态，否则下一次 cron 的摘要会带上这次的统计
+  resetRunState()
+  assert.equal(getModelTiming().attempts, 0)
+  assert.deepEqual(getModelRunStats().ok, {})
+  assert.deepEqual(getAccountRunStats().limited, {})
 } finally {
   globalThis.fetch = originalFetch
   if (originalPrimaryKey === undefined) delete process.env.OPENROUTER_API_KEY

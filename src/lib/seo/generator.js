@@ -6,6 +6,7 @@ import {
   getPersistentApiState,
   mergeModelStats,
   recordApiCall,
+  resetPersistentApiState,
   setAccountCooldown,
 } from './telemetry.js'
 
@@ -48,10 +49,21 @@ async function getAvailableFreeModels() {
 // err 记录每个模型最近一次失败原因（cron 脱敏后写摘要），不翻 Vercel 日志也能诊断。
 const runStats = { ok: {}, fail: {}, short: {}, quality: {}, err: {} }
 const accountRunStats = { ok: {}, fail: {}, limited: {} }
-// 本次调用的时间去向：模型请求 / 遥测写入 / 检索。cron 摘要里用它定位「一篇失败也烧掉 200 多秒」。
-const runTiming = { attempts: 0, modelMs: 0, telemetryMs: 0, researchMs: 0 }
+// 本次调用的时间去向：模型请求 / 检索。cron 摘要里用它定位「一篇失败也烧掉 200 多秒」。
+const runTiming = { attempts: 0, modelMs: 0, researchMs: 0 }
 const limitedAccounts = new Map()
 let activeAccount = 0
+
+/** 每次请求开始前调用：热实例会复用模块状态，否则 cron 摘要会带上上一次请求的统计与计时 */
+export function resetRunState() {
+  for (const stats of [runStats, accountRunStats]) {
+    for (const key of Object.keys(stats)) stats[key] = {}
+  }
+  for (const key of Object.keys(runTiming)) runTiming[key] = 0
+  limitedAccounts.clear()
+  activeAccount = 0
+  resetPersistentApiState()
+}
 
 async function timed(bucket, fn) {
   const startedAt = Date.now()
@@ -200,10 +212,11 @@ async function callOpenRouter(prompt, maxTokens, { minWords = 0 } = {}) {
           const words = countWords(text)
           const isShort = minWords > 0 && words < minWords
           const qualityScore = minWords > 0 ? scoreArticleQuality(text) : 0
-          await timed('telemetryMs', () => recordApiCall({
+          // 遥测尽力而为，不在生成循环里等待：Redis/Supabase 没有超时，一慢就会把 90s 预算拖爆
+          recordApiCall({
             accountSlot: account.id, model, outcome: isShort ? 'short' : 'success', httpStatus: 200,
             qualityScore, latencyMs: Date.now() - startedAt,
-          }))
+          }).catch(() => {})
           activeAccount = accountIndex
           accountRunStats.ok[account.id] = (accountRunStats.ok[account.id] || 0) + 1
           if (!isShort) {
@@ -219,20 +232,20 @@ async function callOpenRouter(prompt, maxTokens, { minWords = 0 } = {}) {
           // 返回空内容同样记为模型失败，下次调用排后；账号仍然可用。
           runStats.fail[model] = (runStats.fail[model] || 0) + 1
           runStats.err[model] = 'empty content'
-          await timed('telemetryMs', () => recordApiCall({
+          recordApiCall({
             accountSlot: account.id, model, outcome: 'error', httpStatus: 200,
             error: 'empty content', latencyMs: Date.now() - startedAt,
-          }))
+          }).catch(() => {})
         }
       } catch (e) {
         runStats.fail[model] = (runStats.fail[model] || 0) + 1
         runStats.err[model] = String(e?.message || 'unknown').slice(0, 160)
         accountRunStats.fail[account.id] = (accountRunStats.fail[account.id] || 0) + 1
         lastErr = e
-        await timed('telemetryMs', () => recordApiCall({
+        recordApiCall({
           accountSlot: account.id, model, outcome: 'error', httpStatus: e?.status || e?.error?.code,
           error: e?.message, latencyMs: Date.now() - startedAt,
-        }))
+        }).catch(() => {})
         if (shouldSwitchAccount(e)) {
           limitedAccounts.set(account.id, Date.now() + getAccountCooldownSeconds(e) * 1000)
           await setAccountCooldown(account.id, e)

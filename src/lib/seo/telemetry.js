@@ -195,6 +195,11 @@ export async function getAccountCooldowns(accountIds, {
 
 let persistentStatePromise
 
+/** 每次请求都要重拉历史评分与账号冷却：热实例会复用模块状态，不能一直沿用上一次请求的快照 */
+export function resetPersistentApiState() {
+  persistentStatePromise = undefined
+}
+
 export function getPersistentApiState(accountIds) {
   if (!persistentStatePromise) {
     persistentStatePromise = Promise.all([

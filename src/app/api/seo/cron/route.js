@@ -6,7 +6,7 @@ import { fetchTrendingTopics } from '../../../../lib/seo/trends'
 import { toSearchPhrase } from '../../../../lib/seo/intent'
 import { buildDailyQueue, dailyNewsQuota } from '../../../../lib/seo/mix'
 import { canStartAnother } from '../../../../lib/seo/budget'
-import { getAccountRunStats, getModelRunStats, getModelTiming, getOpenRouterApiKeys } from '../../../../lib/seo/generator'
+import { getAccountRunStats, getModelRunStats, getModelTiming, getOpenRouterApiKeys, resetRunState } from '../../../../lib/seo/generator'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300
@@ -89,6 +89,8 @@ export async function GET(request) {
   } catch (e) { /* 忽略锁错误，继续生成 */ }
 
   try {
+    // 热实例会复用模块状态：每次运行先清零，否则摘要里的模型统计/计时会带上上一次请求的数据
+    resetRunState()
     // 0) 每日目标按「今天(UTC)已发布篇数」扣减：主跑 + 补位合计不超 DAILY_COUNT。
     // 单篇含重试约 2 分钟，300s 内常只落 2 篇，08:00 补位 cron 负责补齐第 3 篇。
     const { count: doneToday } = await supabase
@@ -197,7 +199,7 @@ export async function GET(request) {
 
     const startedAt = Date.now()
     const results = []
-    const durations = [] // 成功篇目的单篇耗时，用于估算还能不能开新篇
+    const durations = [] // 本次已跑完篇目（含失败）的单篇耗时，用于估算还能不能开新篇
     let skipped = null
     let consecutiveFailures = 0
 
@@ -219,6 +221,8 @@ export async function GET(request) {
       } catch (e) {
         console.error('[SEO Cron] 生成失败:', row.keyword, e?.message)
         results.push({ success: false, keyword: row.keyword, error: e?.message })
+        // 失败篇目同样计入耗时估算：只按成功篇目估算会偏小，护栏会在剩余时间不够时再放行一篇，函数被强杀
+        durations.push(Date.now() - t0)
         consecutiveFailures++
         if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
           console.warn('[SEO Cron] 连续失败达上限，停止本次运行')

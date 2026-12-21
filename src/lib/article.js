@@ -1,6 +1,7 @@
-import { supabase } from './supabase'
-import { resolveArticleTitle } from './articleTitle'
+import { supabase } from './supabase.js'
+import { resolveArticleTitle } from './articleTitle.js'
 import { marked } from 'marked'
+import DOMPurify from 'isomorphic-dompurify'
 
 marked.setOptions({ gfm: true, breaks: true })
 
@@ -47,18 +48,13 @@ export async function getLatestArticles(limit = 6) {
 }
 
 /**
- * 基础 XSS 清理：内容为 LLM/管理端生成，仍剥离脚本/iframe/事件属性/javascript: 协议。
- * 注：这是保守过滤，非完备 sanitizer；若未来开放用户投稿，应换 DOMPurify。
+ * XSS 清理：内容为 LLM 生成，而提示词里混着公开新闻标题/摘要，可能被注入原始 HTML。
+ * 此前的几条正则只认带引号的 on…= / javascript:，实测 <img src=x onerror=alert(1)> 原样通过；
+ * 改用 DOMPurify 白名单清理（TODO 里本来就列了）。额外禁掉 <style>，文章不需要它，
+ * 而它能被用来偷换页面样式或外发请求。
  */
 function sanitize(html) {
-  return html
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
-    .replace(/<script\b[^>]*\/?>/gi, '')
-    .replace(/<iframe\b[^>]*>[\s\S]*?<\/iframe>/gi, '')
-    .replace(/<iframe\b[^>]*\/?>/gi, '')
-    .replace(/\son\w+\s*=\s*"[^"]*"/gi, '')
-    .replace(/\son\w+\s*=\s*'[^']*'/gi, '')
-    .replace(/(href|src)\s*=\s*(['"])\s*javascript:[^'"]*\2/gi, '$1=$2#$2')
+  return DOMPurify.sanitize(html, { FORBID_TAGS: ['style'] })
 }
 
 /**
