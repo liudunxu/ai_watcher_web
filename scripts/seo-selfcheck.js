@@ -45,8 +45,14 @@ assert.equal(ensureLeadingH1('# Good\n\nbody', 'Other', kw), '# Good\n\nbody')
 assert.equal(ensureLeadingH1(`<h1>${kw}</h1>x`, 'A & B', kw), '<h1>A &amp; B</h1>x')
 
 // 3) 模型与账号：质量/实测表现排序；Key 去重；仅账号限制触发换 Key
-const { orderModels, scoreArticleQuality, getOpenRouterApiKeys, shouldSwitchAccount, generateSEOArticle, getAccountRunStats, buildMetaDescription } =
+const { orderModels, scoreArticleQuality, getOpenRouterApiKeys, shouldSwitchAccount, generateSEOArticle, getAccountRunStats, buildMetaDescription, isUsableFreeModel } =
   await import('../src/lib/seo/generator.js')
+// 免费池里必须带 tools 数组才能回答的 toolcall 类、非文本类都不能进候选
+assert.equal(isUsableFreeModel('z-ai/glm-5.3:free'), true)
+assert.equal(isUsableFreeModel('scaledown/toolcall:free'), false)
+assert.equal(isUsableFreeModel('scaledown/toolcall-fast:free'), false)
+assert.equal(isUsableFreeModel('google/gemma-4-31b-it:free'), true)
+assert.equal(isUsableFreeModel('openai/gpt-image-1:free'), false)
 const available = ['plain/model', 'qwen/qwen-72b']
 const empty = { ok: {}, fail: {}, short: {} }
 assert.deepEqual(orderModels(available, empty), ['qwen/qwen-72b', 'plain/model'])

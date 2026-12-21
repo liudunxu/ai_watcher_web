@@ -11,9 +11,15 @@ import {
 
 // 免费模型在 OpenRouter 上轮换频繁（会随时下线），不能写死：
 // 生成时动态拉取当前可用的免费模型，再按 PREFER_CN 偏好列表排序尝试（英文站沿用该开源模型偏好，勿因命名误改逻辑）。
-// 排除图像/音频/视觉类，只保留文本模型。
-const NON_TEXT = /lyria|whisper|tts|audio|vision|-vl\b|omni|embed|image/i
 const PREFER_CN = /baidu|ernie|qwen|deepseek|glm|zhipu|moonshot|kimi|gemma|llama|nemotron|mistral|yi-/i
+
+/**
+ * 能直接写文章的免费文本模型：排除图像/音频/视觉类，
+ * 以及必须带 tools 数组才能回答的 toolcall 类（裸聊天恒 400，12/20 就是它把当天拖成 0 篇）。
+ */
+export function isUsableFreeModel(id) {
+  return !/lyria|whisper|tts|audio|vision|-vl\b|omni|embed|image|toolcall/i.test(id)
+}
 
 // 模型列表缓存：一次函数调用内要调多次（每篇文章 2 次），不必每次重拉；
 // 也避免中途某次拉取失败就把整篇文章判死。
@@ -29,7 +35,7 @@ async function getAvailableFreeModels() {
     modelListCache = (json.data || [])
       .filter(m => m.pricing && Number(m.pricing.prompt) === 0 && Number(m.pricing.completion) === 0)
       .map(m => m.id)
-      .filter(id => !NON_TEXT.test(id))
+      .filter(isUsableFreeModel)
     modelListCachedAt = Date.now()
     return modelListCache
   } catch (e) {
@@ -131,12 +137,18 @@ function getOpenRouterAccounts() {
 // 巡检抽检发现免费模型常只写 270-450 词（提示词要求 600-900），薄内容对 SEO 不利。
 const MIN_ARTICLE_WORDS = 500
 
+// 单次调用的时间预算：免费模型常挂满 40s 超时、或推理半天返回空内容，串行逐个试会撑爆 cron 的 300s 上限。
+// 超预算就不再开新模型；已拿到的偏短正文仍按下面的兜底逻辑返回。
+const CALL_BUDGET_MS = 90_000
+
 function countWords(text) {
   return String(text || '').trim().split(/\s+/).filter(Boolean).length
 }
 
 /**
  * 依次尝试当前可用的免费模型，返回首个成功结果；全部失败则抛出真实错误。
+ * 不再只试前 3 个：免费池里常年混着 429/空内容/不可用的模型，只试 3 个会把整天拖成 0 篇；
+ * 改为在 CALL_BUDGET_MS 内尽量多试。
  * minWords > 0 时，结果偏短不算成功：继续试下一个模型，并把该模型记为 short（本次运行内排后）。
  * 账号额度/平台限流错误换 Key 重试同一模型；模型自身错误直接换下一个模型。
  */
@@ -150,7 +162,9 @@ async function callOpenRouter(prompt, maxTokens, { minWords = 0 } = {}) {
   const models = orderModels(available, mergeModelStats(persistent.stats, runStats))
   let lastErr
   let best = null // 偏短但可用的结果，兜底用
-  for (const model of models.slice(0, 3)) {
+  const deadline = Date.now() + CALL_BUDGET_MS
+  for (const model of models) {
+    if (Date.now() >= deadline) break
     for (let offset = 0; offset < accounts.length; offset++) {
       const accountIndex = (activeAccount + offset) % accounts.length
       const account = accounts[accountIndex]
