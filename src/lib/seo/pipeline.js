@@ -19,7 +19,7 @@ export function generateShortId() {
  * 生成并保存一篇 SEO 文章（generate 路由与每日 Cron 共用）。
  * @returns {{success, keyword, articleId, metadata, review, contentLength, pagePath}}
  */
-export async function generateAndSaveArticle({ keyword, userContent, targetQuery }) {
+export async function generateAndSaveArticle({ keyword, userContent, targetQuery, remainingMs } = {}) {
   let effectiveKeyword = keyword
   if (!effectiveKeyword && userContent) {
     effectiveKeyword = userContent.slice(0, 50).replace(/[^\u4e00-\u9fa5a-zA-Z0-9]/g, ' ').trim() || '主题文章'
@@ -28,7 +28,8 @@ export async function generateAndSaveArticle({ keyword, userContent, targetQuery
     throw new Error('关键词或内容不能都为空')
   }
 
-  const content = await generateSEOArticle(effectiveKeyword, userContent, { targetQuery })
+  const deadline = remainingMs ? Date.now() + remainingMs : Infinity
+  const content = await generateSEOArticle(effectiveKeyword, userContent, { targetQuery, remainingMs })
   // 配图：按正文里的 gen:N 占位符生成插画并托管到自有 Storage；失败回落 picsum，不阻塞发布
   const articleId = generateShortId()
   const illustrated = await applyArticleImages(content, {
@@ -37,7 +38,10 @@ export async function generateAndSaveArticle({ keyword, userContent, targetQuery
     articleId,
   })
   const { titles, content: withoutTitles } = parseTitleCandidates(illustrated)
-  const review = await reviewArticle({ keyword: effectiveKeyword, content: withoutTitles, titles, userContent })
+  // 评审是可选步骤：函数剩余时间不足时跳过，优先保证文章落库（remainingMs 由 cron 传入）
+  const review = remainingMs && Date.now() > deadline - 20_000
+    ? { skipped: 'time-budget' }
+    : await reviewArticle({ keyword: effectiveKeyword, content: withoutTitles, titles, userContent })
   const fixedContent = applyReview(withoutTitles, review)
   const metadata = await extractMetadata(fixedContent, effectiveKeyword, userContent)
   // 正文保证有一个规范 H1：模型漏写、或把 H1 写成裸关键词时补/换，页面 H1 与标题保持一致

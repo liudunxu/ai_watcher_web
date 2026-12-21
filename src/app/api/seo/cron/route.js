@@ -213,7 +213,9 @@ export async function GET(request) {
       const t0 = Date.now()
       try {
         console.log('[SEO Cron] 开始生成:', row.keyword)
-        const result = await generateAndSaveArticle({ keyword: row.keyword, userContent: row.userContent, targetQuery: row.targetQuery })
+        // 把函数剩余时间传下去：免费尝试预算随之收敛，时间不够就直接走付费兜底并跳过评审，避免被平台强杀
+        const remainingMs = MAX_DURATION_MS - (Date.now() - startedAt) - 30_000
+        const result = await generateAndSaveArticle({ keyword: row.keyword, userContent: row.userContent, targetQuery: row.targetQuery, remainingMs })
         console.log('[SEO Cron] 生成完成:', result.pagePath)
         results.push(result)
         durations.push(Date.now() - t0)

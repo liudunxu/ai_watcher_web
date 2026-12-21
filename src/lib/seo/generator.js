@@ -151,19 +151,21 @@ export function shouldSwitchAccount(error) {
 // 否则 build / serverless 冷启动会因 "Missing credentials" 直接崩溃。
 const openrouterClients = new Map()
 
-// DeepSeek 官方平台（OpenAI 兼容接口）：免费池被上游限流时的最后兜底，按量付费。
-// 未配置 DEEPSEEK_API_KEY 时完全不启用，行为与之前一致。
-// deepseek-flash = DeepSeek-V4.1-Flash（2026-12 实测 /models 在列）；deepseek-chat 是它的别名，这里用正式 id。
-export const DEEPSEEK_MODEL = 'deepseek-flash'
-let deepseekClient = null
+// 付费兜底提供方，按顺序 failover：MiniMax Token Plan（订阅额度，优先用其托管的 DeepSeek-Flash）→ DeepSeek 官方平台（按量付费，V4.1-Flash）。
+// 都是 OpenAI 兼容接口；对应环境变量未配置就跳过，全未配置时行为与之前一致。
+const FALLBACK_PROVIDERS = [
+  { id: 'minimax', model: 'DeepSeek-Flash', baseURL: 'https://api.minimax.io/v1', envKey: 'MINIMAX_API_KEY' },
+  { id: 'deepseek', model: 'deepseek-flash', baseURL: 'https://api.deepseek.com', envKey: 'DEEPSEEK_API_KEY' },
+]
+const fallbackClients = new Map()
 
-function getDeepSeekClient() {
-  const key = process.env.DEEPSEEK_API_KEY
+function getFallbackClient(provider) {
+  const key = process.env[provider.envKey]
   if (!key) return null
-  if (!deepseekClient) {
-    deepseekClient = new OpenAI({ apiKey: key, baseURL: 'https://api.deepseek.com', timeout: 40000, maxRetries: 0 })
+  if (!fallbackClients.has(provider.id)) {
+    fallbackClients.set(provider.id, new OpenAI({ apiKey: key, baseURL: provider.baseURL, timeout: 40000, maxRetries: 0 }))
   }
-  return deepseekClient
+  return fallbackClients.get(provider.id)
 }
 
 function getOpenRouterAccounts() {
@@ -199,47 +201,50 @@ function countWords(text) {
 }
 
 /**
- * DeepSeek 调用：文章生成里在免费模型全部失败后被调用一次，返回正文；未配置或失败都返回 null。
- * 发布前评审（review.js）与社媒文案也复用同一个入口。
- * 成功/失败同样记入运行摘要（key 带 deepseek/ 前缀）与 API 日志（provider=deepseek，不影响免费模型评分）。
+ * 付费兜底：文章生成在免费模型全部失败后调用，依次 failover（MiniMax → DeepSeek）。
+ * 发布前评审（review.js）与社媒文案也复用同一入口。
+ * @returns {{text: string, statKey: string}|null} 全未配置或全部失败返回 null。
+ * 成功/失败记入运行摘要（statKey = 提供方/模型）与 API 日志（provider=提供方 id，不影响免费模型评分）。
  */
-export async function callDeepSeek(prompt, maxTokens) {
-  const client = getDeepSeekClient()
-  if (!client) return null
-  const statKey = `deepseek/${DEEPSEEK_MODEL}`
-  const startedAt = Date.now()
-  runTiming.attempts++
-  try {
-    const completion = await timed('modelMs', () => client.chat.completions.create({
-      model: DEEPSEEK_MODEL,
-      messages: [{ role: 'user', content: prompt }],
-      max_tokens: maxTokens,
-    }))
-    const text = completion.choices?.[0]?.message?.content
-    if (text) {
-      runStats.ok[statKey] = (runStats.ok[statKey] || 0) + 1
-      console.log('[Generator] DeepSeek 兜底成功')
-    } else {
+export async function callFallback(prompt, maxTokens) {
+  for (const provider of FALLBACK_PROVIDERS) {
+    const client = getFallbackClient(provider)
+    if (!client) continue
+    const statKey = `${provider.id}/${provider.model}`
+    const startedAt = Date.now()
+    runTiming.attempts++
+    try {
+      const completion = await timed('modelMs', () => client.chat.completions.create({
+        model: provider.model,
+        messages: [{ role: 'user', content: prompt }],
+        max_tokens: maxTokens,
+      }))
+      const text = completion.choices?.[0]?.message?.content
+      if (text) {
+        runStats.ok[statKey] = (runStats.ok[statKey] || 0) + 1
+        console.log(`[Generator] ${provider.id} 兜底成功`)
+      } else {
+        runStats.fail[statKey] = (runStats.fail[statKey] || 0) + 1
+        runStats.err[statKey] = 'empty content'
+      }
+      recordApiCall({
+        provider: provider.id, accountSlot: provider.id, model: provider.model,
+        outcome: text ? 'success' : 'error', httpStatus: 200,
+        error: text ? undefined : 'empty content', latencyMs: Date.now() - startedAt,
+      }).catch(() => {})
+      if (text) return { text, statKey }
+    } catch (e) {
       runStats.fail[statKey] = (runStats.fail[statKey] || 0) + 1
-      runStats.err[statKey] = 'empty content'
+      runStats.err[statKey] = String(e?.message || 'unknown').slice(0, 160)
+      recordApiCall({
+        provider: provider.id, accountSlot: provider.id, model: provider.model,
+        outcome: 'error', httpStatus: e?.status || e?.error?.code,
+        error: e?.message, latencyMs: Date.now() - startedAt,
+      }).catch(() => {})
+      console.warn(`[Generator] ${provider.id} 兜底失败:`, e?.message)
     }
-    recordApiCall({
-      provider: 'deepseek', accountSlot: 'deepseek', model: DEEPSEEK_MODEL,
-      outcome: text ? 'success' : 'error', httpStatus: 200,
-      error: text ? undefined : 'empty content', latencyMs: Date.now() - startedAt,
-    }).catch(() => {})
-    return text || null
-  } catch (e) {
-    runStats.fail[statKey] = (runStats.fail[statKey] || 0) + 1
-    runStats.err[statKey] = String(e?.message || 'unknown').slice(0, 160)
-    recordApiCall({
-      provider: 'deepseek', accountSlot: 'deepseek', model: DEEPSEEK_MODEL,
-      outcome: 'error', httpStatus: e?.status || e?.error?.code,
-      error: e?.message, latencyMs: Date.now() - startedAt,
-    }).catch(() => {})
-    console.warn('[Generator] DeepSeek 兜底失败:', e?.message)
-    return null
   }
+  return null
 }
 
 /**
@@ -250,7 +255,7 @@ export async function callDeepSeek(prompt, maxTokens) {
  * minWords > 0 时，结果偏短不算成功：继续试下一个模型，并把该模型记为 short（本次运行内排后）。
  * 账号额度/平台限流错误换 Key 重试同一模型；模型自身错误直接换下一个模型。
  */
-async function callOpenRouter(prompt, maxTokens, { minWords = 0 } = {}) {
+async function callOpenRouter(prompt, maxTokens, { minWords = 0, budgetMs = CALL_BUDGET_MS } = {}) {
   const accounts = getOpenRouterAccounts()
   if (accounts.length === 0) return null
   const available = await getAvailableFreeModels()
@@ -260,7 +265,7 @@ async function callOpenRouter(prompt, maxTokens, { minWords = 0 } = {}) {
   const models = orderModels(available, mergeModelStats(persistent.stats, runStats))
   let lastErr
   let best = null // 偏短但可用的结果，兜底用
-  const deadline = Date.now() + CALL_BUDGET_MS
+  const deadline = Date.now() + budgetMs
   for (const model of untriedFirst(models, runStats.fail)) {
     if (Date.now() >= deadline) break
     for (let offset = 0; offset < accounts.length; offset++) {
@@ -329,11 +334,12 @@ async function callOpenRouter(prompt, maxTokens, { minWords = 0 } = {}) {
       break
     }
   }
-  // 免费模型全失败 → DeepSeek 官方平台兜底一次；偏短时与免费模型的最长结果比较，取较长的那份
-  const fallback = await callDeepSeek(prompt, maxTokens)
-  if (fallback) {
-    if (!minWords || countWords(fallback) >= minWords) return fallback
-    if (!best || countWords(fallback) > countWords(best)) best = fallback
+  // 免费模型全失败 → 付费提供方依次兜底（MiniMax → DeepSeek）；偏短时与免费模型的最长结果比较，取较长的那份
+  const fallback = await callFallback(prompt, maxTokens)
+  if (fallback?.text) {
+    const text = fallback.text
+    if (!minWords || countWords(text) >= minWords) return text
+    if (!best || countWords(text) > countWords(best)) best = text
   }
   if (best) return best
   throw new Error(`OpenRouter 免费模型均失败: ${lastErr?.message || 'unknown'}`)
@@ -343,7 +349,7 @@ async function callOpenRouter(prompt, maxTokens, { minWords = 0 } = {}) {
  * 生成 SEO 文章：OpenRouter 免费模型依次兜底。
  * targetQuery：读者会搜的搜索型短语（新闻类选题用）。给了就先按它探一次搜索意图，再围绕它写。
  */
-export async function generateSEOArticle(keyword, userContent, { targetQuery = '' } = {}) {
+export async function generateSEOArticle(keyword, userContent, { targetQuery = '', remainingMs } = {}) {
   if (getOpenRouterApiKeys().length === 0) {
     throw new Error('未配置 OPENROUTER_API_KEY / OPENROUTER_API_KEYS，无法生成文章')
   }
@@ -354,7 +360,9 @@ export async function generateSEOArticle(keyword, userContent, { targetQuery = '
     focus ? searchTavily(focus, { maxResults: 3, snippetChars: 300 }) : '',
   ]))
   const prompt = buildGeneratePrompt(keyword, userContent, research, focus, intent)
-  const text = await callOpenRouter(prompt, 3000, { minWords: MIN_ARTICLE_WORDS })
+  // 给付费兜底/配图/评审/落库预留 75s：剩余时间不够时免费尝试预算缩到 0（直接走兜底），避免函数被平台强杀
+  const freeBudgetMs = Math.min(CALL_BUDGET_MS, Math.max((remainingMs ?? Infinity) - 75_000, 0))
+  const text = await callOpenRouter(prompt, 3000, { minWords: MIN_ARTICLE_WORDS, budgetMs: freeBudgetMs })
   if (text) return text
   throw new Error('OpenRouter 未返回文章内容')
 }

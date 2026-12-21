@@ -1,5 +1,5 @@
 import { askDecisions, canSpendFreeQuota, getFreeQuota } from '../decision.js'
-import { callDeepSeek, DEEPSEEK_MODEL } from './generator.js'
+import { callFallback } from './generator.js'
 
 export const DEFAULT_REVIEW_MODEL = 'perplexity/pplx-decider-v1.3:free'
 export const DEFAULT_QUOTA_RESERVE = 15
@@ -126,8 +126,8 @@ const clamp01 = value => Math.min(Math.max(Number(value) || 0, 0), 1)
  * DeepSeek 兜底评审：Decisions 免费额度不足/失败时，不再整篇跳过。
  * 一次普通对话调用，要求严格 JSON，字段与 parseReviewAnswers 的输出对齐。
  */
-async function reviewWithDeepSeek({ keyword, content, titles = [], userContent = '' }, { env = process.env } = {}) {
-  if (!env.DEEPSEEK_API_KEY) return null
+async function reviewWithFallback({ keyword, content, titles = [], userContent = '' }, { env = process.env } = {}) {
+  if (!env.DEEPSEEK_API_KEY && !env.MINIMAX_API_KEY) return null
   const parsed = parseTitleCandidates(content)
   const body = parsed.content
   const candidates = [...new Set([firstH1Title(body), ...titles, ...parsed.titles].filter(Boolean))].slice(0, 4)
@@ -150,7 +150,8 @@ Return STRICT JSON only, no markdown fences, no commentary:
   "offer": "<one of: cloud-gpu (GPU/hosting), ai-tool-referral (a specific AI tool the reader would try), ai-book (beginner AI book), llm-book (deep learning / LLM book), prompt-book (prompt engineering book), none>",
   "commercial_intent": <0-1, 0 = just wants to understand, 0.5 = comparing options, 1 = ready to buy or sign up>
 }`
-  const text = await callDeepSeek(prompt, 1200)
+  const result = await callFallback(prompt, 1200)
+  const text = result?.text
   if (!text) return null
   try {
     const start = text.indexOf('{')
@@ -163,7 +164,7 @@ Return STRICT JSON only, no markdown fences, no commentary:
     if (json.invented_risk !== undefined) review.inventedRisk = clamp01(json.invented_risk)
     if (OFFER_KEYS.includes(json.offer) && json.offer !== 'none') review.offer = json.offer
     if (json.commercial_intent !== undefined) review.commercialIntent = clamp01(json.commercial_intent)
-    return Object.keys(review).length ? { model: `deepseek/${DEEPSEEK_MODEL}`, ...review } : null
+    return Object.keys(review).length ? { model: result.statKey, ...review } : null
   } catch (error) {
     console.warn('[Review] DeepSeek 评审解析失败(忽略):', error?.message)
     return null
@@ -173,7 +174,7 @@ Return STRICT JSON only, no markdown fences, no commentary:
 export async function reviewArticle(input, options = {}) {
   const result = await reviewWithDecisions(input, options)
   if (!result.skipped) return result
-  const fallback = await reviewWithDeepSeek(input, options)
+  const fallback = await reviewWithFallback(input, options)
   return fallback || result
 }
 

@@ -249,8 +249,10 @@ const originalPrimaryKey = process.env.OPENROUTER_API_KEY
 const originalExtraKeys = process.env.OPENROUTER_API_KEYS
 const originalTavilyKey = process.env.TAVILY_API_KEY
 const originalDeepSeekKey = process.env.DEEPSEEK_API_KEY
+const originalMinimaxKey = process.env.MINIMAX_API_KEY
 const completionKeys = []
 const deepseekKeys = []
+const minimaxKeys = []
 let failOpenRouter = false
 const tavilyQueries = []
 let completionPrompt = ''
@@ -302,6 +304,13 @@ globalThis.fetch = async (input, init) => {
     return Response.json({
       id: 'chatcmpl-deepseek', object: 'chat.completion', created: 0, model: 'deepseek-flash',
       choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }],
+    })
+  }
+  if (url === 'https://api.minimax.io/v1/chat/completions') {
+    minimaxKeys.push(new Headers(init?.headers).get('authorization')?.replace('Bearer ', ''))
+    return Response.json({
+      id: 'chatcmpl-minimax', object: 'chat.completion', created: 0, model: 'DeepSeek-Flash',
+      choices: [{ index: 0, message: { role: 'assistant', content: qualityArticle }, finish_reason: 'stop' }],
     })
   }
   throw new Error(`unexpected fetch: ${url}`)
@@ -369,6 +378,21 @@ try {
   assert.equal(review.offer, 'ai-tool-referral')
   assert.equal(review.inventedRisk, 0.2)
   assert.equal(review.commercialIntent, 0.6)
+
+  // MiniMax 兜底优先于 DeepSeek：配了 MINIMAX_API_KEY 就先用 MiniMax 托管的 DeepSeek-Flash
+  process.env.MINIMAX_API_KEY = 'test-minimax'
+  failOpenRouter = true
+  const deepseekCallsBefore = deepseekKeys.length
+  assert.equal(await generateSEOArticle('minimax fallback'), qualityArticle)
+  assert.deepEqual(minimaxKeys, ['test-minimax'])
+  assert.equal(deepseekKeys.length, deepseekCallsBefore) // MiniMax 成功就不再调 DeepSeek
+  assert.equal(getModelRunStats().ok['minimax/DeepSeek-Flash'], 1)
+
+  // 函数剩余时间不足时免费尝试预算为 0：不再调 OpenRouter，直接走付费兜底，避免被平台强杀
+  const freeCallsBefore = completionKeys.length
+  assert.equal(await generateSEOArticle('no time left', '', { remainingMs: 1000 }), qualityArticle)
+  assert.equal(completionKeys.length, freeCallsBefore)
+  failOpenRouter = false
 } finally {
   globalThis.fetch = originalFetch
   if (originalPrimaryKey === undefined) delete process.env.OPENROUTER_API_KEY
@@ -379,6 +403,8 @@ try {
   else process.env.TAVILY_API_KEY = originalTavilyKey
   if (originalDeepSeekKey === undefined) delete process.env.DEEPSEEK_API_KEY
   else process.env.DEEPSEEK_API_KEY = originalDeepSeekKey
+  if (originalMinimaxKey === undefined) delete process.env.MINIMAX_API_KEY
+  else process.env.MINIMAX_API_KEY = originalMinimaxKey
 }
 
 // 9) 英文搜索侧选题：Google News RSS 解析、搜索型短语、来源轮转、每日配比
