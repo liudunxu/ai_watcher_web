@@ -1,7 +1,7 @@
 import { supabase } from './supabase.js'
 import { resolveArticleTitle } from './articleTitle.js'
 import { marked } from 'marked'
-import DOMPurify from 'isomorphic-dompurify'
+import sanitizeHtml from 'sanitize-html'
 
 marked.setOptions({ gfm: true, breaks: true })
 
@@ -49,12 +49,21 @@ export async function getLatestArticles(limit = 6) {
 
 /**
  * XSS 清理：内容为 LLM 生成，而提示词里混着公开新闻标题/摘要，可能被注入原始 HTML。
- * 此前的几条正则只认带引号的 on…= / javascript:，实测 <img src=x onerror=alert(1)> 原样通过；
- * 改用 DOMPurify 白名单清理（TODO 里本来就列了）。额外禁掉 <style>，文章不需要它，
- * 而它能被用来偷换页面样式或外发请求。
+ * 此前的几条正则只认带引号的 on…= / javascript:，实测 <img src=x onerror=alert(1)> 原样通过。
+ * 用 sanitize-html 白名单清理：纯 JS 实现，不引 jsdom——isomorphic-dompurify 在 Vercel
+ * 函数里会让引用本文件的页面（首页、文章页）整体 500。script/style 标签与事件属性、
+ * javascript: 链接都会被去掉，只放行 https/http。
  */
 function sanitize(html) {
-  return DOMPurify.sanitize(html, { FORBID_TAGS: ['style'] })
+  return sanitizeHtml(html, {
+    allowedTags: sanitizeHtml.defaults.allowedTags.concat(['img']),
+    allowedAttributes: {
+      '*': ['class'],
+      a: ['href', 'name', 'target', 'rel'],
+      img: ['src', 'alt', 'loading', 'decoding', 'fetchpriority', 'width', 'height'],
+    },
+    allowedSchemes: ['https', 'http'],
+  })
 }
 
 /**
