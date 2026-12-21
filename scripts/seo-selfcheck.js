@@ -254,6 +254,7 @@ const completionKeys = []
 const deepseekKeys = []
 const minimaxKeys = []
 let failOpenRouter = false
+let deepseekEmptyOnce = false
 const tavilyQueries = []
 let completionPrompt = ''
 process.env.OPENROUTER_API_KEY = 'test-primary'
@@ -291,7 +292,10 @@ globalThis.fetch = async (input, init) => {
     deepseekKeys.push(new Headers(init?.headers).get('authorization')?.replace('Bearer ', ''))
     const promptText = JSON.parse(init.body).messages[0].content
     let content = qualityArticle
-    if (promptText.includes('social media copywriter')) {
+    if (deepseekEmptyOnce) {
+      deepseekEmptyOnce = false
+      content = '' // 模拟推理型模型偶发的空返回
+    } else if (promptText.includes('social media copywriter')) {
       content = JSON.stringify({
         x: 'DeepSeek X post https://www.zkwatcher.top/article/x',
         redditTitle: 'DeepSeek reddit title',
@@ -378,6 +382,14 @@ try {
   assert.equal(review.offer, 'ai-tool-referral')
   assert.equal(review.inventedRisk, 0.2)
   assert.equal(review.commercialIntent, 0.6)
+
+  // DeepSeek 偶发空内容：整链重试一轮后拿到正文，而不是直接判失败
+  deepseekEmptyOnce = true
+  failOpenRouter = true
+  const beforeRetry = deepseekKeys.length
+  assert.equal(await generateSEOArticle('retry on empty'), qualityArticle)
+  assert.equal(deepseekKeys.length, beforeRetry + 2) // 第一次空内容，第二次成功
+  failOpenRouter = false
 
   // MiniMax 兜底优先于 DeepSeek：配了 MINIMAX_API_KEY 就先用 MiniMax 托管的 DeepSeek-Flash
   process.env.MINIMAX_API_KEY = 'test-minimax'

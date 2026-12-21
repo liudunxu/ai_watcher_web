@@ -160,7 +160,8 @@ const FALLBACK_PROVIDERS = [
 const fallbackClients = new Map()
 
 function getFallbackClient(provider) {
-  const key = process.env[provider.envKey]
+  // trim：Vercel 里粘贴 key 常带空格/换行，会直接 401
+  const key = process.env[provider.envKey]?.trim()
   if (!key) return null
   if (!fallbackClients.has(provider.id)) {
     fallbackClients.set(provider.id, new OpenAI({ apiKey: key, baseURL: provider.baseURL, timeout: 40000, maxRetries: 0 }))
@@ -207,49 +208,55 @@ function countWords(text) {
  * 成功/失败记入运行摘要（statKey = 提供方/模型）与 API 日志（provider=提供方 id，不影响免费模型评分）。
  */
 export async function callFallback(prompt, maxTokens) {
-  for (const provider of FALLBACK_PROVIDERS) {
-    const client = getFallbackClient(provider)
-    if (!client) continue
-    const statKey = `${provider.id}/${provider.model}`
-    const startedAt = Date.now()
-    runTiming.attempts++
-    try {
-      const completion = await timed('modelMs', () => client.chat.completions.create({
-        model: provider.model,
-        messages: [{ role: 'user', content: prompt }],
-        max_tokens: maxTokens,
-      }))
-      const text = completion.choices?.[0]?.message?.content
-      if (text) {
-        runStats.ok[statKey] = (runStats.ok[statKey] || 0) + 1
-        console.log(`[Generator] ${provider.id} 兜底成功`)
-      } else {
+  // 空内容是偶发（推理把 max_tokens 烧完、上游抖动），值得整链再试一轮；纯 401/429 是确定性的，不重试
+  for (let pass = 0; pass < 2; pass++) {
+    let sawEmpty = false
+    for (const provider of FALLBACK_PROVIDERS) {
+      const client = getFallbackClient(provider)
+      if (!client) continue
+      const statKey = `${provider.id}/${provider.model}`
+      const startedAt = Date.now()
+      runTiming.attempts++
+      try {
+        const completion = await timed('modelMs', () => client.chat.completions.create({
+          model: provider.model,
+          messages: [{ role: 'user', content: prompt }],
+          max_tokens: maxTokens,
+        }))
+        const text = completion.choices?.[0]?.message?.content
+        if (!text) sawEmpty = true
+        if (text) {
+          runStats.ok[statKey] = (runStats.ok[statKey] || 0) + 1
+          console.log(`[Generator] ${provider.id} 兜底成功`)
+        } else {
+          runStats.fail[statKey] = (runStats.fail[statKey] || 0) + 1
+          runStats.err[statKey] = 'empty content'
+        }
+        recordApiCall({
+          provider: provider.id, accountSlot: provider.id, model: provider.model,
+          outcome: text ? 'success' : 'error', httpStatus: 200,
+          error: text ? undefined : 'empty content', latencyMs: Date.now() - startedAt,
+        }).catch(() => {})
+        if (text) return { text, statKey }
+      } catch (e) {
         runStats.fail[statKey] = (runStats.fail[statKey] || 0) + 1
-        runStats.err[statKey] = 'empty content'
+        runStats.err[statKey] = String(e?.message || 'unknown').slice(0, 160)
+        recordApiCall({
+          provider: provider.id, accountSlot: provider.id, model: provider.model,
+          outcome: 'error', httpStatus: e?.status || e?.error?.code,
+          error: e?.message, latencyMs: Date.now() - startedAt,
+        }).catch(() => {})
+        console.warn(`[Generator] ${provider.id} 兜底失败:`, e?.message)
       }
-      recordApiCall({
-        provider: provider.id, accountSlot: provider.id, model: provider.model,
-        outcome: text ? 'success' : 'error', httpStatus: 200,
-        error: text ? undefined : 'empty content', latencyMs: Date.now() - startedAt,
-      }).catch(() => {})
-      if (text) return { text, statKey }
-    } catch (e) {
-      runStats.fail[statKey] = (runStats.fail[statKey] || 0) + 1
-      runStats.err[statKey] = String(e?.message || 'unknown').slice(0, 160)
-      recordApiCall({
-        provider: provider.id, accountSlot: provider.id, model: provider.model,
-        outcome: 'error', httpStatus: e?.status || e?.error?.code,
-        error: e?.message, latencyMs: Date.now() - startedAt,
-      }).catch(() => {})
-      console.warn(`[Generator] ${provider.id} 兜底失败:`, e?.message)
     }
+    if (!sawEmpty) break
   }
   return null
 }
 
 /**
  * 依次尝试当前可用的免费模型，返回首个成功结果；全部失败则抛出真实错误。
- * 全部失败且配置了 DEEPSEEK_API_KEY 时，先用 DeepSeek 官方平台兜底一次再抛错。
+ * 全部失败且配置了付费提供方（MINIMAX_API_KEY / DEEPSEEK_API_KEY）时，先按序兜底再抛错。
  * 不再只试前 3 个：免费池里常年混着 429/空内容/不可用的模型，只试 3 个会把整天拖成 0 篇；
  * 改为在 CALL_BUDGET_MS 内尽量多试。
  * minWords > 0 时，结果偏短不算成功：继续试下一个模型，并把该模型记为 short（本次运行内排后）。
