@@ -153,7 +153,8 @@ const openrouterClients = new Map()
 
 // DeepSeek 官方平台（OpenAI 兼容接口）：免费池被上游限流时的最后兜底，按量付费。
 // 未配置 DEEPSEEK_API_KEY 时完全不启用，行为与之前一致。
-const DEEPSEEK_MODEL = 'deepseek-chat'
+// deepseek-flash = DeepSeek-V4.1-Flash（2026-12 实测 /models 在列）；deepseek-chat 是它的别名，这里用正式 id。
+const DEEPSEEK_MODEL = 'deepseek-flash'
 let deepseekClient = null
 
 function getDeepSeekClient() {

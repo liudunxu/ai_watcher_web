@@ -288,7 +288,7 @@ globalThis.fetch = async (input, init) => {
   if (url === 'https://api.deepseek.com/chat/completions') {
     deepseekKeys.push(new Headers(init?.headers).get('authorization')?.replace('Bearer ', ''))
     return Response.json({
-      id: 'chatcmpl-deepseek', object: 'chat.completion', created: 0, model: 'deepseek-chat',
+      id: 'chatcmpl-deepseek', object: 'chat.completion', created: 0, model: 'deepseek-flash',
       choices: [{ index: 0, message: { role: 'assistant', content: qualityArticle }, finish_reason: 'stop' }],
     })
   }
@@ -331,7 +331,7 @@ try {
   failOpenRouter = true
   assert.equal(await generateSEOArticle('fallback test'), qualityArticle)
   assert.deepEqual(deepseekKeys, ['test-deepseek'])
-  assert.equal(getModelRunStats().ok['deepseek/deepseek-chat'], 1)
+  assert.equal(getModelRunStats().ok['deepseek/deepseek-flash'], 1)
   failOpenRouter = false
 } finally {
   globalThis.fetch = originalFetch
