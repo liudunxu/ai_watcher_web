@@ -78,7 +78,7 @@ export async function GET(request) {
   const now = new Date().toISOString()
   const today = now.split('T')[0]
 
-  // 并发锁：主 cron(07:00) 与补位 cron(08:00) 或手动触发撞车时只跑一个，
+  // 并发锁：主 cron(07:00) 与各补位 cron(08:00/10:00/14:00) 或手动触发撞车时只跑一个，
   // 避免重复消耗关键词/免费模型额度。Redis 故障时放行，保持原有可用性。
   try {
     const locked = await redis.set('seo:cron:lock', now, { nx: true, ex: maxDuration + 20 })
@@ -92,7 +92,7 @@ export async function GET(request) {
     // 热实例会复用模块状态：每次运行先清零，否则摘要里的模型统计/计时会带上上一次请求的数据
     resetRunState()
     // 0) 每日目标按「今天(UTC)已发布篇数」扣减：主跑 + 补位合计不超 DAILY_COUNT。
-    // 单篇含重试约 2 分钟，300s 内常只落 2 篇，08:00 补位 cron 负责补齐第 3 篇。
+    // 单篇含重试约 2 分钟，300s 内常只落 2 篇，后续补位 cron 负责补齐第 3 篇。
     const { count: doneToday } = await supabase
       .from('seo_articles')
       .select('article_id', { count: 'exact', head: true })

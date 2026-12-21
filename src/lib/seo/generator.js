@@ -118,6 +118,15 @@ export function orderModels(available, stats = runStats) {
   return models.sort((a, b) => score(b) - score(a))
 }
 
+/**
+ * 同一次运行里刚失败过的模型不再重复试：429/空内容在几分钟内大概率还是同样结果，
+ * 把有限的免费请求留给还没试过的模型。全部失败过时退回完整列表（否则第二篇直接无模型可用）。
+ */
+export function untriedFirst(models, fail = {}) {
+  const fresh = models.filter(m => !fail[m])
+  return fresh.length ? fresh : models
+}
+
 /** 主 Key 保持兼容；额外 Key 用逗号或空白分隔，去重后按配置顺序使用。 */
 export function getOpenRouterApiKeys(env = process.env) {
   return [...new Set([env.OPENROUTER_API_KEY, ...(env.OPENROUTER_API_KEYS || '').split(/[\s,]+/)]
@@ -141,6 +150,20 @@ export function shouldSwitchAccount(error) {
 // 懒加载客户端：缺少 API key 时不在模块加载期 new OpenAI()，
 // 否则 build / serverless 冷启动会因 "Missing credentials" 直接崩溃。
 const openrouterClients = new Map()
+
+// DeepSeek 官方平台（OpenAI 兼容接口）：免费池被上游限流时的最后兜底，按量付费。
+// 未配置 DEEPSEEK_API_KEY 时完全不启用，行为与之前一致。
+const DEEPSEEK_MODEL = 'deepseek-chat'
+let deepseekClient = null
+
+function getDeepSeekClient() {
+  const key = process.env.DEEPSEEK_API_KEY
+  if (!key) return null
+  if (!deepseekClient) {
+    deepseekClient = new OpenAI({ apiKey: key, baseURL: 'https://api.deepseek.com', timeout: 40000, maxRetries: 0 })
+  }
+  return deepseekClient
+}
 
 function getOpenRouterAccounts() {
   return getOpenRouterApiKeys().map((key, index) => {
@@ -174,7 +197,51 @@ function countWords(text) {
 }
 
 /**
+ * DeepSeek 兜底：只在免费模型全部失败后被调用一次，返回正文；未配置或失败都返回 null。
+ * 成功/失败同样记入运行摘要（key 带 deepseek/ 前缀）与 API 日志（provider=deepseek，不影响免费模型评分）。
+ */
+async function tryDeepSeek(prompt, maxTokens) {
+  const client = getDeepSeekClient()
+  if (!client) return null
+  const statKey = `deepseek/${DEEPSEEK_MODEL}`
+  const startedAt = Date.now()
+  runTiming.attempts++
+  try {
+    const completion = await timed('modelMs', () => client.chat.completions.create({
+      model: DEEPSEEK_MODEL,
+      messages: [{ role: 'user', content: prompt }],
+      max_tokens: maxTokens,
+    }))
+    const text = completion.choices?.[0]?.message?.content
+    if (text) {
+      runStats.ok[statKey] = (runStats.ok[statKey] || 0) + 1
+      console.log('[Generator] DeepSeek 兜底成功')
+    } else {
+      runStats.fail[statKey] = (runStats.fail[statKey] || 0) + 1
+      runStats.err[statKey] = 'empty content'
+    }
+    recordApiCall({
+      provider: 'deepseek', accountSlot: 'deepseek', model: DEEPSEEK_MODEL,
+      outcome: text ? 'success' : 'error', httpStatus: 200,
+      error: text ? undefined : 'empty content', latencyMs: Date.now() - startedAt,
+    }).catch(() => {})
+    return text || null
+  } catch (e) {
+    runStats.fail[statKey] = (runStats.fail[statKey] || 0) + 1
+    runStats.err[statKey] = String(e?.message || 'unknown').slice(0, 160)
+    recordApiCall({
+      provider: 'deepseek', accountSlot: 'deepseek', model: DEEPSEEK_MODEL,
+      outcome: 'error', httpStatus: e?.status || e?.error?.code,
+      error: e?.message, latencyMs: Date.now() - startedAt,
+    }).catch(() => {})
+    console.warn('[Generator] DeepSeek 兜底失败:', e?.message)
+    return null
+  }
+}
+
+/**
  * 依次尝试当前可用的免费模型，返回首个成功结果；全部失败则抛出真实错误。
+ * 全部失败且配置了 DEEPSEEK_API_KEY 时，先用 DeepSeek 官方平台兜底一次再抛错。
  * 不再只试前 3 个：免费池里常年混着 429/空内容/不可用的模型，只试 3 个会把整天拖成 0 篇；
  * 改为在 CALL_BUDGET_MS 内尽量多试。
  * minWords > 0 时，结果偏短不算成功：继续试下一个模型，并把该模型记为 short（本次运行内排后）。
@@ -191,7 +258,7 @@ async function callOpenRouter(prompt, maxTokens, { minWords = 0 } = {}) {
   let lastErr
   let best = null // 偏短但可用的结果，兜底用
   const deadline = Date.now() + CALL_BUDGET_MS
-  for (const model of models) {
+  for (const model of untriedFirst(models, runStats.fail)) {
     if (Date.now() >= deadline) break
     for (let offset = 0; offset < accounts.length; offset++) {
       const accountIndex = (activeAccount + offset) % accounts.length
@@ -258,6 +325,12 @@ async function callOpenRouter(prompt, maxTokens, { minWords = 0 } = {}) {
       // 有文本但偏短、空内容、模型错误都不需要换账号，直接尝试下一个模型。
       break
     }
+  }
+  // 免费模型全失败 → DeepSeek 官方平台兜底一次；偏短时与免费模型的最长结果比较，取较长的那份
+  const fallback = await tryDeepSeek(prompt, maxTokens)
+  if (fallback) {
+    if (!minWords || countWords(fallback) >= minWords) return fallback
+    if (!best || countWords(fallback) > countWords(best)) best = fallback
   }
   if (best) return best
   throw new Error(`OpenRouter 免费模型均失败: ${lastErr?.message || 'unknown'}`)

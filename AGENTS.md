@@ -60,9 +60,9 @@ src/
 - **线上触发会写真实数据**（发文章/发邮件）：agent 默认只在本地跑 lint/check/build，不擅自操作生产。
 
 ## 内容引擎（/api/seo/cron）
-- 每日 07:00 主跑 + 08:00 补位，合计**每日 3 篇**（`SEO_DAILY_COUNT` 可调），其中热点文章最多 1 篇（`SEO_NEWS_PER_DAY` 可调，0 = 关闭热点）；补位按「当日已发布」扣减目标，Redis 并发锁防撞车，自适应时间预算（不超 300s 函数上限）。
+- 每日 07:00 主跑 + 08:00 / 10:00 / 14:00 补位，合计**每日 3 篇**（`SEO_DAILY_COUNT` 可调），其中热点文章最多 1 篇（`SEO_NEWS_PER_DAY` 可调，0 = 关闭热点）；补位按「当日已发布」扣减目标，Redis 并发锁防撞车，自适应时间预算（不超 300s 函数上限）。
 - 免费选题源：Google News RSS（按 AI 实体查英文新闻 = 英文搜索侧信号）+ 中文 AI 媒体（IT之家/36氪/财联社电报）+ Hacker News / arXiv / GDELT / GitHub，均无需新 Key；单源失败自动跳过，**按来源轮转取题**（量大的一方不会挤掉其他来源）；论文摘要/仓库描述仅作原创写作参考。Tavily Basic 复用 `TAVILY_API_KEY` 为文章补实时来源（每次 1 credit，免费 1000/月）；`/github-rank` 用 GitHub Search API 小时级刷新，`GITHUB_TOKEN` 可选。
-- OpenRouter **动态选取当前可用免费模型，勿写死模型名**（免费模型会轮换下线）；按历史与本次成功次数及 H1/篇幅/结构质量分排序，成功且质量高的优先。
+- OpenRouter **动态选取当前可用免费模型，勿写死模型名**（免费模型会轮换下线）；按历史与本次成功次数及 H1/篇幅/结构质量分排序，成功且质量高的优先；单次调用 90s 预算内尽量多试，同一次运行里刚失败过的模型不重复试。免费模型全失败且配了 `DEEPSEEK_API_KEY` 时，用 DeepSeek 官方平台（`deepseek-chat`，OpenAI 兼容，按量付费）兜底一次，摘要里以 `deepseek/deepseek-chat` 计数。
 - API 持久化：`seo/telemetry.js` 用 Redis 保存模型评分快照（7 天 TTL）和账号冷却（按错误类型自动过期）；Supabase `api_call_logs` 保存脱敏调用记录，调度读取近 7 天历史。存储失败自动降级，不存密钥、提示词或正文；首次启用执行 `scripts/api-call-logs.sql` 并配置 `SUPABASE_SERVICE_ROLE_KEY`，未配置时仅 Redis 生效。
 - 多 Key：`OPENROUTER_API_KEY` 保留主 Key，可选 `OPENROUTER_API_KEYS` 配置额外已有 Key（逗号/空白分隔）；401/402、预算 403、OpenRouter 平台 429 自动换 Key并记录冷却，模型自身错误换模型；健康摘要 `accounts` 只暴露账号序号。
 - 搜索型选题：新闻类选题先抽「读者会搜的实体词」（`lib/seo/intent.js`，如 GPT-5.2 / Claude 4.5 Sonnet）作为写作焦点，并按该词加一次 Tavily 意图检索（3 条短摘要，1 credit），提示词点明「读者搜的是什么」；抽不出实体就退回「标题即话题」，整句英文标题不再要求重复 5-8 次。热点每日上限按「当日已发布热点数」扣减（`lib/seo/mix.js`），配额用完不再抓热点。
@@ -75,11 +75,11 @@ src/
 
 ## 自动化（Vercel Cron，见 vercel.json）
 - `/api/health` 每日 06:00 UTC：云服务保活 + 报告 `lastCronRun` / `lastCronSummary` / `lastNewsletter`
-- `/api/seo/cron` 每日 07:00 + 08:00 UTC：见上节
+- `/api/seo/cron` 每日 07:00 / 08:00 / 10:00 / 14:00 UTC：见上节（跑满当日目标后自动跳过，几乎零成本）
 - `/api/newsletter` 每周一 09:00 UTC：近 7 天文章摘要发订阅者（Resend，未配 key 自动跳过）
 - `/api/decision/daily` 每日 06:30 UTC（在文章生成前运行）：生成一道唯一最优解井字棋题，两个免费决策模型各投票一次，结果存 Redis 90 天；`/ai-decision` 展示概率与近 14 天成绩，访客操作不调用模型。`DECISION_PUZZLE_MODELS` / `DECISION_PUZZLE_RESERVE` 可调。
 - 外部定时巡检 09:15 UTC：检查文章/云服务/广告位，异常才提醒（非 Vercel cron）
-- 环境变量：`CRON_SECRET`、`OPENROUTER_API_KEY`、`TAVILY_API_KEY`、`SUPABASE_SERVICE_ROLE_KEY` 已配，`OPENROUTER_API_KEYS`、`GITHUB_TOKEN`、决策模型与额度预留配置可选；API 历史日志与 newsletter 共用 service-role，newsletter 还需 `RESEND_API_KEY`、`NEWSLETTER_FROM`
+- 环境变量：`CRON_SECRET`、`OPENROUTER_API_KEY`、`TAVILY_API_KEY`、`SUPABASE_SERVICE_ROLE_KEY` 已配，`OPENROUTER_API_KEYS`、`GITHUB_TOKEN`、`DEEPSEEK_API_KEY`（DeepSeek 官方平台兜底）、决策模型与额度预留配置可选；API 历史日志与 newsletter 共用 service-role，newsletter 还需 `RESEND_API_KEY`、`NEWSLETTER_FROM`
 
 ## 变现（详见 MONETIZATION.md）
 - 返佣链接：`lib/offers.js`（`AMAZON_TAG` / `TOOL_AFFILIATE` 工具覆盖表，改一处全站生效）

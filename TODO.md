@@ -6,7 +6,7 @@
 ---
 
 ## 🤖 已全自动 / 已完成（勿重复做）
-- **内容引擎**：每天 07:00 UTC 主跑 + 08:00 UTC 补位 `/api/seo/cron`，合计**每日 3 篇**英文文章（`SEO_DAILY_COUNT` 可调；按「今天已发布篇数」扣减目标，补位只补缺口；Redis 并发锁防撞车；**自适应时间预算**按本次实测单篇耗时决定能否再开一篇，不超 300s 函数上限；单篇失败由备用关键词补位，连续失败 2 次即停；免费模型按历史与本次实测成功次数及 H1/篇幅/结构质量分排序，成功且质量高的优先；`OPENROUTER_API_KEYS` 可配额外 Key，额度/平台限流自动切换），自动发布+sitemap+SSR+IndexNow 推送；X/Reddit/HN 社媒文案在 `/seo` 后台「社媒文案」按钮按需生成+一键复制（不占 cron 预算）
+- **内容引擎**：每天 07:00 UTC 主跑 + 08:00 / 10:00 / 14:00 UTC 补位 `/api/seo/cron`，合计**每日 3 篇**英文文章（`SEO_DAILY_COUNT` 可调；按「今天已发布篇数」扣减目标，补位只补缺口；Redis 并发锁防撞车；**自适应时间预算**按本次实测单篇耗时决定能否再开一篇，不超 300s 函数上限；单篇失败由备用关键词补位，连续失败 2 次即停；免费模型按历史与本次实测成功次数及 H1/篇幅/结构质量分排序，成功且质量高的优先；`OPENROUTER_API_KEYS` 可配额外 Key，额度/平台限流自动切换），自动发布+sitemap+SSR+IndexNow 推送；X/Reddit/HN 社媒文案在 `/seo` 后台「社媒文案」按钮按需生成+一键复制（不占 cron 预算）
 - **运行摘要**：`/api/health` 的 `lastCronSummary` 直接给出上次 cron 的生成篇数 / **当日累计 `dailyTotal`** / 跳过原因（`time-budget`·`consecutive-failures`·`keywords-exhausted`·`no-pending-keywords`·`daily-target-met`·`already-running`）/ 关键词余量 `pendingTotal` / 模型表现（ok·fail·short·quality）/ 账号切换（accounts，仅序号），巡检不用翻 Vercel 日志
 - **API 持久化代码**：Redis 保存 7 天模型评分快照和按错误类型过期的账号冷却；Supabase `api_call_logs` 保存脱敏调用记录，调度读取近 7 天历史；存储失败自动降级，不保存密钥、提示词或正文。service-role 与建表已配置
 - **文章质量**：提示词强制首行 H1 标题 + 正文 600–900 词（每节 ≥150 词）；正文低于 500 词视为偏短，自动换下一个免费模型重试（都不达标取最长）；单请求超时 25s→40s，避免长文被误杀
@@ -47,7 +47,8 @@
 > 拿到链接发我，我填好、构建、上线、验证。
 
 ## 🟡 观察 / 等待
-- [ ] 每日巡检看 `lastCronSummary.dailyTotal` = 3（07:00 主跑 + 08:00 补位合计；Vercel cron 可能浮动几十分钟，正常）；没跑满先看 `skipped`
+- [ ] **在 Vercel 配 `DEEPSEEK_API_KEY`**（DeepSeek 官方平台，按量付费）：免费模型全失败时兜底一次，代码已就绪。12/20、12/21 连续两天免费池被上游限流（429 挂 ~20s 才回、空内容），0 篇；配上后至少能出文。不配则维持「免费池差就 0 篇」。key 已在本地 `.env.local`，勿提交。
+- [ ] 每日巡检看 `lastCronSummary.dailyTotal` = 3（07:00 主跑 + 08:00 / 10:00 / 14:00 补位合计；Vercel cron 可能浮动几十分钟，正常）；没跑满先看 `skipped`，兜底是否生效看 `models.ok['deepseek/deepseek-chat']`
 - [ ] 关键词池余量看 `lastCronSummary.pendingTotal`（12/14 余 112）：第二批已执行；**第三批 ~93 商业意图词 SQL 已生成待执行**（`scripts/english-keywords-3.sql`），执行后约再续 30 天燃料
 - [x] 12/14 补位验证通过（端到端）：手动触发补位跑 `doneBefore:2 → generated:1 → dailyTotal:3`，关键词正是回填后的 `how to use ChatGPT`（重写优先级生效，12/18 左右 14 篇重写完）。**08:00 定时补位也自动触发**（08:56 UTC，漂移 ~56 分钟），正确报 `daily-target-met` 跳过——Vercel 双 cron 注册、扣减、去重全部验证。失败原因已可见：gemma 系 `429 Provider returned error`（共享免费池限流，多模型兜底已覆盖）、nemotron 系偶发 `empty content`。社媒文案仍走模板兜底，max_tokens 已提到 3000 观察明天是否恢复 LLM 文案
 - [x] 存量 14 篇重写：`rewrite-thin-articles.sql` 已于 12/14 在 Supabase 执行，当天已重写 2 篇（ChatGPT vs Claude / best AI tools for coding）。按 keyword upsert 覆盖旧文、换新 URL、旧链接 404（未被收录，损失小）。进度看 `lastCronSummary.results`

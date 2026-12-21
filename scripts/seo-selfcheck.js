@@ -55,8 +55,12 @@ assert.ok(goodHtml.includes('src="https://cdn.example.com/a.jpg"'))
 assert.ok(goodHtml.includes('href="https://example.com"'))
 
 // 3) 模型与账号：质量/实测表现排序；Key 去重；仅账号限制触发换 Key
-const { orderModels, scoreArticleQuality, getOpenRouterApiKeys, shouldSwitchAccount, generateSEOArticle, getAccountRunStats, buildMetaDescription, isUsableFreeModel, getModelTiming, getModelRunStats, resetRunState } =
+const { orderModels, scoreArticleQuality, getOpenRouterApiKeys, shouldSwitchAccount, generateSEOArticle, getAccountRunStats, buildMetaDescription, isUsableFreeModel, getModelTiming, getModelRunStats, resetRunState, untriedFirst } =
   await import('../src/lib/seo/generator.js')
+// 同一次运行里刚失败过的模型不再重复试；全失败过时退回完整列表
+assert.deepEqual(untriedFirst(['a', 'b'], { a: 1 }), ['b'])
+assert.deepEqual(untriedFirst(['a', 'b'], {}), ['a', 'b'])
+assert.deepEqual(untriedFirst(['a'], { a: 2 }), ['a'])
 // 免费池里必须带 tools 数组才能回答的 toolcall 类、非文本类都不能进候选
 assert.equal(isUsableFreeModel('z-ai/glm-5.3:free'), true)
 assert.equal(isUsableFreeModel('scaledown/toolcall:free'), false)
@@ -244,7 +248,10 @@ const originalFetch = globalThis.fetch
 const originalPrimaryKey = process.env.OPENROUTER_API_KEY
 const originalExtraKeys = process.env.OPENROUTER_API_KEYS
 const originalTavilyKey = process.env.TAVILY_API_KEY
+const originalDeepSeekKey = process.env.DEEPSEEK_API_KEY
 const completionKeys = []
+const deepseekKeys = []
+let failOpenRouter = false
 const tavilyQueries = []
 let completionPrompt = ''
 process.env.OPENROUTER_API_KEY = 'test-primary'
@@ -267,11 +274,21 @@ globalThis.fetch = async (input, init) => {
     const key = new Headers(init?.headers).get('authorization')?.replace('Bearer ', '')
     completionKeys.push(key)
     completionPrompt = JSON.parse(init.body).messages[0].content
+    if (failOpenRouter) {
+      return Response.json({ error: { code: 429, message: 'Provider returned error' } }, { status: 429 })
+    }
     if (key === 'test-primary') {
       return Response.json({ error: { code: 402, message: 'Insufficient credits' } }, { status: 402 })
     }
     return Response.json({
       id: 'chatcmpl-test', object: 'chat.completion', created: 0, model: 'qwen/qwen-72b',
+      choices: [{ index: 0, message: { role: 'assistant', content: qualityArticle }, finish_reason: 'stop' }],
+    })
+  }
+  if (url === 'https://api.deepseek.com/chat/completions') {
+    deepseekKeys.push(new Headers(init?.headers).get('authorization')?.replace('Bearer ', ''))
+    return Response.json({
+      id: 'chatcmpl-deepseek', object: 'chat.completion', created: 0, model: 'deepseek-chat',
       choices: [{ index: 0, message: { role: 'assistant', content: qualityArticle }, finish_reason: 'stop' }],
     })
   }
@@ -309,6 +326,13 @@ try {
   assert.equal(getModelTiming().attempts, 0)
   assert.deepEqual(getModelRunStats().ok, {})
   assert.deepEqual(getAccountRunStats().limited, {})
+  // DeepSeek 兜底：免费模型全 429 时才调用一次，用 DEEPSEEK_API_KEY，成功即返回正文
+  process.env.DEEPSEEK_API_KEY = 'test-deepseek'
+  failOpenRouter = true
+  assert.equal(await generateSEOArticle('fallback test'), qualityArticle)
+  assert.deepEqual(deepseekKeys, ['test-deepseek'])
+  assert.equal(getModelRunStats().ok['deepseek/deepseek-chat'], 1)
+  failOpenRouter = false
 } finally {
   globalThis.fetch = originalFetch
   if (originalPrimaryKey === undefined) delete process.env.OPENROUTER_API_KEY
@@ -317,6 +341,8 @@ try {
   else process.env.OPENROUTER_API_KEYS = originalExtraKeys
   if (originalTavilyKey === undefined) delete process.env.TAVILY_API_KEY
   else process.env.TAVILY_API_KEY = originalTavilyKey
+  if (originalDeepSeekKey === undefined) delete process.env.DEEPSEEK_API_KEY
+  else process.env.DEEPSEEK_API_KEY = originalDeepSeekKey
 }
 
 // 9) 英文搜索侧选题：Google News RSS 解析、搜索型短语、来源轮转、每日配比
