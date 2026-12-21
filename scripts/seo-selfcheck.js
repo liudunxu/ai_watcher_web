@@ -45,7 +45,7 @@ assert.equal(ensureLeadingH1('# Good\n\nbody', 'Other', kw), '# Good\n\nbody')
 assert.equal(ensureLeadingH1(`<h1>${kw}</h1>x`, 'A & B', kw), '<h1>A &amp; B</h1>x')
 
 // 3) 模型与账号：质量/实测表现排序；Key 去重；仅账号限制触发换 Key
-const { orderModels, scoreArticleQuality, getOpenRouterApiKeys, shouldSwitchAccount, generateSEOArticle, getAccountRunStats, buildMetaDescription, isUsableFreeModel } =
+const { orderModels, scoreArticleQuality, getOpenRouterApiKeys, shouldSwitchAccount, generateSEOArticle, getAccountRunStats, buildMetaDescription, isUsableFreeModel, getModelTiming } =
   await import('../src/lib/seo/generator.js')
 // 免费池里必须带 tools 数组才能回答的 toolcall 类、非文本类都不能进候选
 assert.equal(isUsableFreeModel('z-ai/glm-5.3:free'), true)
@@ -290,6 +290,10 @@ try {
   assert.ok(completionPrompt.includes('(gen:1)'))
   assert.ok(completionPrompt.includes('<!-- titles: First | Second | Third -->'))
   assert.ok(!completionPrompt.includes('Unsplash'))
+  // 时间去向计时：3 次生成 = 第 1 次主 Key 402 换 Key（2 次尝试）+ 后两次各 1 次，摘要里不能是 0
+  const timing = getModelTiming()
+  assert.equal(timing.attempts, 4)
+  assert.ok(timing.modelMs >= 0 && timing.telemetryMs >= 0 && timing.researchMs >= 0)
 } finally {
   globalThis.fetch = originalFetch
   if (originalPrimaryKey === undefined) delete process.env.OPENROUTER_API_KEY
