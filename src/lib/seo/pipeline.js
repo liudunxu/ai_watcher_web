@@ -57,7 +57,6 @@ export async function generateAndSaveArticle({ keyword, userContent, targetQuery
       content: finalContent,
       page_path: articlePath,
       generated_at: now,
-      word_count: finalContent.length,
       article_id: articleId,
     }, { onConflict: 'keyword' })
 
