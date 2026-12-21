@@ -48,8 +48,24 @@ async function getAvailableFreeModels() {
 // err 记录每个模型最近一次失败原因（cron 脱敏后写摘要），不翻 Vercel 日志也能诊断。
 const runStats = { ok: {}, fail: {}, short: {}, quality: {}, err: {} }
 const accountRunStats = { ok: {}, fail: {}, limited: {} }
+// 本次调用的时间去向：模型请求 / 遥测写入 / 检索。cron 摘要里用它定位「一篇失败也烧掉 200 多秒」。
+const runTiming = { attempts: 0, modelMs: 0, telemetryMs: 0, researchMs: 0 }
 const limitedAccounts = new Map()
 let activeAccount = 0
+
+async function timed(bucket, fn) {
+  const startedAt = Date.now()
+  try {
+    return await fn()
+  } finally {
+    runTiming[bucket] += Date.now() - startedAt
+  }
+}
+
+/** 本次运行的时间去向（cron 写运行摘要用） */
+export function getModelTiming() {
+  return { ...runTiming }
+}
 
 /** 本次运行的模型表现统计（cron 写运行摘要用） */
 export function getModelRunStats() {
@@ -172,21 +188,22 @@ async function callOpenRouter(prompt, maxTokens, { minWords = 0 } = {}) {
       if (limitedUntil && limitedUntil > Date.now()) continue
       if (limitedUntil) limitedAccounts.delete(account.id)
       const startedAt = Date.now()
+      runTiming.attempts++
       try {
-        const completion = await account.client.chat.completions.create({
+        const completion = await timed('modelMs', () => account.client.chat.completions.create({
           model,
           messages: [{ role: 'user', content: prompt }],
           max_tokens: maxTokens,
-        })
+        }))
         const text = completion.choices?.[0]?.message?.content
         if (text) {
           const words = countWords(text)
           const isShort = minWords > 0 && words < minWords
           const qualityScore = minWords > 0 ? scoreArticleQuality(text) : 0
-          await recordApiCall({
+          await timed('telemetryMs', () => recordApiCall({
             accountSlot: account.id, model, outcome: isShort ? 'short' : 'success', httpStatus: 200,
             qualityScore, latencyMs: Date.now() - startedAt,
-          })
+          }))
           activeAccount = accountIndex
           accountRunStats.ok[account.id] = (accountRunStats.ok[account.id] || 0) + 1
           if (!isShort) {
@@ -202,20 +219,20 @@ async function callOpenRouter(prompt, maxTokens, { minWords = 0 } = {}) {
           // 返回空内容同样记为模型失败，下次调用排后；账号仍然可用。
           runStats.fail[model] = (runStats.fail[model] || 0) + 1
           runStats.err[model] = 'empty content'
-          await recordApiCall({
+          await timed('telemetryMs', () => recordApiCall({
             accountSlot: account.id, model, outcome: 'error', httpStatus: 200,
             error: 'empty content', latencyMs: Date.now() - startedAt,
-          })
+          }))
         }
       } catch (e) {
         runStats.fail[model] = (runStats.fail[model] || 0) + 1
         runStats.err[model] = String(e?.message || 'unknown').slice(0, 160)
         accountRunStats.fail[account.id] = (accountRunStats.fail[account.id] || 0) + 1
         lastErr = e
-        await recordApiCall({
+        await timed('telemetryMs', () => recordApiCall({
           accountSlot: account.id, model, outcome: 'error', httpStatus: e?.status || e?.error?.code,
           error: e?.message, latencyMs: Date.now() - startedAt,
-        })
+        }))
         if (shouldSwitchAccount(e)) {
           limitedAccounts.set(account.id, Date.now() + getAccountCooldownSeconds(e) * 1000)
           await setAccountCooldown(account.id, e)
@@ -243,10 +260,10 @@ export async function generateSEOArticle(keyword, userContent, { targetQuery = '
   }
   const focus = String(targetQuery || '').trim()
   // 两路检索并行：keyword 取新闻事实，focus 取「这个词现在排在前面的内容」＝搜索意图
-  const [research, intent] = await Promise.all([
+  const [research, intent] = await timed('researchMs', () => Promise.all([
     searchTavily(keyword),
     focus ? searchTavily(focus, { maxResults: 3, snippetChars: 300 }) : '',
-  ])
+  ]))
   const prompt = buildGeneratePrompt(keyword, userContent, research, focus, intent)
   const text = await callOpenRouter(prompt, 3000, { minWords: MIN_ARTICLE_WORDS })
   if (text) return text

@@ -6,7 +6,7 @@ import { fetchTrendingTopics } from '../../../../lib/seo/trends'
 import { toSearchPhrase } from '../../../../lib/seo/intent'
 import { buildDailyQueue, dailyNewsQuota } from '../../../../lib/seo/mix'
 import { canStartAnother } from '../../../../lib/seo/budget'
-import { getAccountRunStats, getModelRunStats, getOpenRouterApiKeys } from '../../../../lib/seo/generator'
+import { getAccountRunStats, getModelRunStats, getModelTiming, getOpenRouterApiKeys } from '../../../../lib/seo/generator'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300
@@ -257,6 +257,7 @@ export async function GET(request) {
         error: r.success ? undefined : sanitizeError(r.error),
       })),
       models: modelStats,
+      timing: getModelTiming(),
       accounts: getAccountRunStats(),
       preferredModel: process.env.OPENROUTER_MODEL || null,
     })
