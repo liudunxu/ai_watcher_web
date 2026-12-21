@@ -287,9 +287,21 @@ globalThis.fetch = async (input, init) => {
   }
   if (url === 'https://api.deepseek.com/chat/completions') {
     deepseekKeys.push(new Headers(init?.headers).get('authorization')?.replace('Bearer ', ''))
+    const promptText = JSON.parse(init.body).messages[0].content
+    let content = qualityArticle
+    if (promptText.includes('social media copywriter')) {
+      content = JSON.stringify({
+        x: 'DeepSeek X post https://www.zkwatcher.top/article/x',
+        redditTitle: 'DeepSeek reddit title',
+        redditBody: 'DeepSeek reddit body https://www.zkwatcher.top/article/x',
+        hnTitle: 'DeepSeek HN title',
+      })
+    } else if (promptText.includes('invented_risk')) {
+      content = JSON.stringify({ title_index: 2, invented_risk: 0.2, offer: 'ai-tool-referral', commercial_intent: 0.6 })
+    }
     return Response.json({
       id: 'chatcmpl-deepseek', object: 'chat.completion', created: 0, model: 'deepseek-flash',
-      choices: [{ index: 0, message: { role: 'assistant', content: qualityArticle }, finish_reason: 'stop' }],
+      choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }],
     })
   }
   throw new Error(`unexpected fetch: ${url}`)
@@ -333,6 +345,30 @@ try {
   assert.deepEqual(deepseekKeys, ['test-deepseek'])
   assert.equal(getModelRunStats().ok['deepseek/deepseek-flash'], 1)
   failOpenRouter = false
+
+  // 社媒文案：免费模型全 429 时同样走 DeepSeek，不再退回模板
+  const { generateSocialCopy } = await import('../src/lib/seo/generator.js')
+  failOpenRouter = true
+  const copy = await generateSocialCopy({ title: 'T', description: 'D', keyword: 'k', url: 'https://www.zkwatcher.top/article/x' })
+  assert.equal(copy.hnTitle, 'DeepSeek HN title')
+  assert.equal(copy.redditTitle, 'DeepSeek reddit title')
+  failOpenRouter = false
+
+  // 发布前评审：Decisions 免费额度耗尽（quota-reserve）时走 DeepSeek 兜底，不再整篇跳过
+  const { reviewArticle } = await import('../src/lib/seo/review.js')
+  const review = await reviewArticle(
+    { keyword: 'best free ai tools', content: qualityArticle, titles: ['Alt One', 'Alt Two'] },
+    {
+      env: { OPENROUTER_API_KEY: 'test-key', DEEPSEEK_API_KEY: 'test-deepseek' },
+      fetchImpl: async () => Response.json({ data: { free_model_daily_requests: { used: 50, limit: 50 } } }),
+    },
+  )
+  assert.equal(review.skipped, undefined)
+  // 候选 = [正文 H1 'Good Title', 'Alt One', 'Alt Two']，mock 返回 title_index=2
+  assert.equal(review.title, 'Alt One')
+  assert.equal(review.offer, 'ai-tool-referral')
+  assert.equal(review.inventedRisk, 0.2)
+  assert.equal(review.commercialIntent, 0.6)
 } finally {
   globalThis.fetch = originalFetch
   if (originalPrimaryKey === undefined) delete process.env.OPENROUTER_API_KEY

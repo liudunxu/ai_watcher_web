@@ -1,4 +1,5 @@
 import { askDecisions, canSpendFreeQuota, getFreeQuota } from '../decision.js'
+import { callDeepSeek, DEEPSEEK_MODEL } from './generator.js'
 
 export const DEFAULT_REVIEW_MODEL = 'perplexity/pplx-decider-v1.3:free'
 export const DEFAULT_QUOTA_RESERVE = 15
@@ -88,7 +89,7 @@ export function parseReviewAnswers(answers, { titles = [] } = {}) {
   return Object.keys(result).length ? result : null
 }
 
-export async function reviewArticle({ keyword, content, titles = [], userContent = '' }, {
+async function reviewWithDecisions({ keyword, content, titles = [], userContent = '' }, {
   env = process.env,
   fetchImpl = fetch,
   model = env.DECISION_REVIEW_MODEL || DEFAULT_REVIEW_MODEL,
@@ -117,6 +118,63 @@ export async function reviewArticle({ keyword, content, titles = [], userContent
     console.warn('[Review] 决策评审失败(忽略):', error?.message)
     return { skipped: 'error', error: String(error?.message || 'unknown').slice(0, 120) }
   }
+}
+
+const clamp01 = value => Math.min(Math.max(Number(value) || 0, 0), 1)
+
+/**
+ * DeepSeek 兜底评审：Decisions 免费额度不足/失败时，不再整篇跳过。
+ * 一次普通对话调用，要求严格 JSON，字段与 parseReviewAnswers 的输出对齐。
+ */
+async function reviewWithDeepSeek({ keyword, content, titles = [], userContent = '' }, { env = process.env } = {}) {
+  if (!env.DEEPSEEK_API_KEY) return null
+  const parsed = parseTitleCandidates(content)
+  const body = parsed.content
+  const candidates = [...new Set([firstH1Title(body), ...titles, ...parsed.titles].filter(Boolean))].slice(0, 4)
+  const prompt = `You are a strict editor reviewing an SEO article before publication.
+
+Target keyword: ${keyword}
+Candidate titles (pick the one that would earn the most clicks from someone searching that keyword):
+${candidates.map((title, index) => `${index + 1}) ${title}`).join('\n') || '(only the H1 in the article)'}
+
+Source material supplied to the writer (may be empty):
+${String(userContent || '').slice(0, 3000) || '(none)'}
+
+Article:
+${body.slice(0, STATE_MAX)}
+
+Return STRICT JSON only, no markdown fences, no commentary:
+{
+  "title_index": <integer, 1-based index of the best candidate title, or 0 if none is listed>,
+  "invented_risk": <0-1, how likely the article states specific numbers, prices, benchmarks, dates or quotes that the source material does not support>,
+  "offer": "<one of: cloud-gpu (GPU/hosting), ai-tool-referral (a specific AI tool the reader would try), ai-book (beginner AI book), llm-book (deep learning / LLM book), prompt-book (prompt engineering book), none>",
+  "commercial_intent": <0-1, 0 = just wants to understand, 0.5 = comparing options, 1 = ready to buy or sign up>
+}`
+  const text = await callDeepSeek(prompt, 1200)
+  if (!text) return null
+  try {
+    const start = text.indexOf('{')
+    const end = text.lastIndexOf('}')
+    if (start === -1 || end === -1) return null
+    const json = JSON.parse(text.slice(start, end + 1))
+    const review = {}
+    const index = Number(json.title_index) - 1
+    if (Number.isInteger(index) && candidates[index]) review.title = candidates[index]
+    if (json.invented_risk !== undefined) review.inventedRisk = clamp01(json.invented_risk)
+    if (OFFER_KEYS.includes(json.offer) && json.offer !== 'none') review.offer = json.offer
+    if (json.commercial_intent !== undefined) review.commercialIntent = clamp01(json.commercial_intent)
+    return Object.keys(review).length ? { model: `deepseek/${DEEPSEEK_MODEL}`, ...review } : null
+  } catch (error) {
+    console.warn('[Review] DeepSeek 评审解析失败(忽略):', error?.message)
+    return null
+  }
+}
+
+export async function reviewArticle(input, options = {}) {
+  const result = await reviewWithDecisions(input, options)
+  if (!result.skipped) return result
+  const fallback = await reviewWithDeepSeek(input, options)
+  return fallback || result
 }
 
 export function applyReview(content, review) {

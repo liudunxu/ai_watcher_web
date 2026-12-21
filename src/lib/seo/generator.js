@@ -154,7 +154,7 @@ const openrouterClients = new Map()
 // DeepSeek 官方平台（OpenAI 兼容接口）：免费池被上游限流时的最后兜底，按量付费。
 // 未配置 DEEPSEEK_API_KEY 时完全不启用，行为与之前一致。
 // deepseek-flash = DeepSeek-V4.1-Flash（2026-12 实测 /models 在列）；deepseek-chat 是它的别名，这里用正式 id。
-const DEEPSEEK_MODEL = 'deepseek-flash'
+export const DEEPSEEK_MODEL = 'deepseek-flash'
 let deepseekClient = null
 
 function getDeepSeekClient() {
@@ -191,17 +191,19 @@ const MIN_ARTICLE_WORDS = 500
 
 // 单次调用的时间预算：免费模型常挂满 40s 超时、或推理半天返回空内容，串行逐个试会撑爆 cron 的 300s 上限。
 // 超预算就不再开新模型；已拿到的偏短正文仍按下面的兜底逻辑返回。
-const CALL_BUDGET_MS = 90_000
+// 30s 是有 DeepSeek 兜底后的选择：免费池整体限流时少陪跑，把单篇时间留给兜底，一次 cron 才能出 2-3 篇。
+const CALL_BUDGET_MS = 30_000
 
 function countWords(text) {
   return String(text || '').trim().split(/\s+/).filter(Boolean).length
 }
 
 /**
- * DeepSeek 兜底：只在免费模型全部失败后被调用一次，返回正文；未配置或失败都返回 null。
+ * DeepSeek 调用：文章生成里在免费模型全部失败后被调用一次，返回正文；未配置或失败都返回 null。
+ * 发布前评审（review.js）与社媒文案也复用同一个入口。
  * 成功/失败同样记入运行摘要（key 带 deepseek/ 前缀）与 API 日志（provider=deepseek，不影响免费模型评分）。
  */
-async function tryDeepSeek(prompt, maxTokens) {
+export async function callDeepSeek(prompt, maxTokens) {
   const client = getDeepSeekClient()
   if (!client) return null
   const statKey = `deepseek/${DEEPSEEK_MODEL}`
@@ -280,7 +282,7 @@ async function callOpenRouter(prompt, maxTokens, { minWords = 0 } = {}) {
           const words = countWords(text)
           const isShort = minWords > 0 && words < minWords
           const qualityScore = minWords > 0 ? scoreArticleQuality(text) : 0
-          // 遥测尽力而为，不在生成循环里等待：Redis/Supabase 没有超时，一慢就会把 90s 预算拖爆
+          // 遥测尽力而为，不在生成循环里等待：Redis/Supabase 没有超时，一慢就会把免费尝试预算拖爆
           recordApiCall({
             accountSlot: account.id, model, outcome: isShort ? 'short' : 'success', httpStatus: 200,
             qualityScore, latencyMs: Date.now() - startedAt,
@@ -328,7 +330,7 @@ async function callOpenRouter(prompt, maxTokens, { minWords = 0 } = {}) {
     }
   }
   // 免费模型全失败 → DeepSeek 官方平台兜底一次；偏短时与免费模型的最长结果比较，取较长的那份
-  const fallback = await tryDeepSeek(prompt, maxTokens)
+  const fallback = await callDeepSeek(prompt, maxTokens)
   if (fallback) {
     if (!minWords || countWords(fallback) >= minWords) return fallback
     if (!best || countWords(fallback) > countWords(best)) best = fallback
