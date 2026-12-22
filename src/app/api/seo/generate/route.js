@@ -3,7 +3,7 @@ import { verifyRequest } from '../../../../lib/seo/auth'
 import { generateAndSaveArticle } from '../../../../lib/seo/pipeline'
 
 export const dynamic = 'force-dynamic'
-export const maxDuration = 60
+export const maxDuration = 150
 
 // 验证token
 async function authCheck(request) {

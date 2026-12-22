@@ -677,6 +677,8 @@ assert.ok(reviewedContent.startsWith('# Better Title'))
 assert.ok(reviewedContent.includes('<!-- offer: ai-book -->'))
 assert.ok(!reviewedContent.includes('prompt-book'))
 assert.ok(!applyReview('# Title\n\nBody', { offer: 'none' }).includes('offer:'))
+// 标题里带 $& 不能被 String.replace 当成「整个匹配」展开
+assert.ok(applyReview('# Old Title\n\nBody', { title: 'Save $& win' }).startsWith('# Save $& win'))
 
 let reviewCalls = 0
 const reviewed = await reviewArticle({

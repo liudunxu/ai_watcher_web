@@ -180,7 +180,7 @@ export async function reviewArticle(input, options = {}) {
 
 export function applyReview(content, review) {
   let result = String(content || '').replace(/<!--\s*offer:[^>]*-->/g, '')
-  if (review?.title && H1_RE.test(result)) result = result.replace(H1_RE, `# ${review.title}`)
+  if (review?.title && H1_RE.test(result)) result = result.replace(H1_RE, () => `# ${review.title}`)
   if (review?.offer && OFFER_KEYS.includes(review.offer) && review.offer !== 'none') {
     result = `${result.trim()}\n\n<!-- offer: ${review.offer} -->\n`
   }

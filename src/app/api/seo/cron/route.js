@@ -93,10 +93,15 @@ export async function GET(request) {
     resetRunState()
     // 0) 每日目标按「今天(UTC)已发布篇数」扣减：主跑 + 补位合计不超 DAILY_COUNT。
     // 单篇含重试约 2 分钟，300s 内常只落 2 篇，后续补位 cron 负责补齐第 3 篇。
-    const { count: doneToday } = await supabase
+    const { count: doneToday, error: doneCountError } = await supabase
       .from('seo_articles')
       .select('article_id', { count: 'exact', head: true })
       .gte('generated_at', `${today}T00:00:00.000Z`)
+    // 计数失败不能按 0 处理：会把「今天已发满」误判成「还没发」，导致超额发布
+    if (doneCountError) {
+      await saveSummary({ target: DAILY_COUNT, generated: 0, skipped: 'db-error', error: sanitizeError(doneCountError.message) })
+      return NextResponse.json({ success: false, error: doneCountError.message }, { status: 500 })
+    }
     const remaining = DAILY_COUNT - (doneToday || 0)
     if (remaining <= 0) {
       await saveSummary({ target: DAILY_COUNT, generated: 0, skipped: 'daily-target-met', doneToday, dailyTotal: doneToday })
@@ -111,7 +116,11 @@ export async function GET(request) {
       .eq('category', 'AI热点')
       .eq('status', 'done')
       .gte('generated_at', `${today}T00:00:00.000Z`)
-    if (newsCountError) console.warn('[SEO Cron] 统计今日热点篇数失败(忽略):', newsCountError.message)
+    // 热点计数失败同样不能按 0 处理（会超额发热点），直接跳过本次运行，下一档 cron 重试
+    if (newsCountError) {
+      await saveSummary({ target: DAILY_COUNT, generated: 0, skipped: 'db-error', error: sanitizeError(newsCountError.message), dailyTotal: doneToday || 0 })
+      return NextResponse.json({ success: false, error: newsCountError.message }, { status: 500 })
+    }
     const newsQuota = dailyNewsQuota({ perDay: NEWS_PER_DAY, doneToday: newsDoneToday || 0, remaining })
 
     // 2) 内容发现：英文搜索侧信号（Google News）优先，AI 相关性过滤后入队；失败的关键词留 pending 下轮重试。
