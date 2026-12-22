@@ -351,6 +351,20 @@ try {
   assert.equal(getModelTiming().attempts, 0)
   assert.deepEqual(getModelRunStats().ok, {})
   assert.deepEqual(getAccountRunStats().limited, {})
+
+  // 商业意图文章：vs 要对比表与明确推荐，pricing 要价格表且不许编价格，并检索官网一手信息
+  const { commercialKind } = await import('../src/lib/seo/generator.js')
+  assert.equal(commercialKind('DeepSeek vs ChatGPT'), 'vs')
+  assert.equal(commercialKind('ChatGPT pricing'), 'pricing')
+  assert.equal(commercialKind('best AI tools for coding'), 'list')
+  assert.equal(commercialKind('how does ChatGPT work'), '')
+  await generateSEOArticle('DeepSeek vs ChatGPT')
+  assert.ok(completionPrompt.includes('comparison table'))
+  assert.ok(completionPrompt.includes('Never invent prices'))
+  assert.ok(completionPrompt.includes('Official / reference sources'))
+  await generateSEOArticle('ChatGPT pricing')
+  assert.ok(completionPrompt.includes('official pricing page'))
+
   // DeepSeek 兜底：免费模型全 429 时才调用一次，用 DEEPSEEK_API_KEY，成功即返回正文
   process.env.DEEPSEEK_API_KEY = 'test-deepseek'
   failOpenRouter = true
