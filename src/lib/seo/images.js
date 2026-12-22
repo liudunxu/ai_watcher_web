@@ -4,7 +4,8 @@ import { getAdminClient } from '../supabase-admin.js'
  * 文章配图：Cloudflare Workers AI 生图 → Supabase Storage 托管 → 回填正文。
  *
  * 规则：
- * - 不热链外部图片：模型若仍写出 Unsplash/Pexels 等真实 URL，一律换成生成图。
+ * - 不热链外部图片：模型若仍写出 Unsplash/Pexels 等真实 URL，一律换成生成图；MiniMax 返回的 CDN 链接同样先下载再托管。
+ * - 生图顺序：Cloudflare（每日免费 Neurons）→ MiniMax（Token Plan）→ picsum。
  * - 不阻塞发布：生图或上传失败（含未配置凭证、每日免费 Neurons 用尽）时回落到 picsum 随机图。
  *   picsum 与内容无关且是外链，只作兜底，避免文章出现无图空档。
  */
@@ -25,6 +26,11 @@ export function getFallbackImageUrl(keyword, index) {
 /** 生图链路是否可用：缺任一凭证都不发请求，直接走兜底 */
 export function isImageGenerationEnabled(env = process.env) {
   return Boolean(env.CF_ACCOUNT_ID && env.CF_API_TOKEN && env.NEXT_PUBLIC_SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY)
+}
+
+/** MiniMax 生图是否可用：Token Plan + Supabase 上传凭证（图要托管到自有 Storage，不热链 CDN） */
+export function isMiniMaxImageEnabled(env = process.env) {
+  return Boolean(env.MINIMAX_API_KEY && env.NEXT_PUBLIC_SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY)
 }
 
 /**
@@ -103,13 +109,45 @@ export async function uploadArticleImage(buffer, path, { env = process.env, admi
   return data.publicUrl
 }
 
-async function resolveImage({ alt, index, keyword, articleId, env, generate, upload }) {
+/**
+ * MiniMax image-01 生图（Cloudflare 之外的补充源，Token Plan 额度）。
+ * 注意它的失败是 HTTP 200 + base_resp.status_code != 0（如限额 2056），不能只看 res.ok。
+ * 返回的是 MiniMax CDN 链接：下载成字节，再由 upload 托管到自有 Storage，不热链。
+ */
+export async function generateImageMiniMax(prompt, { env = process.env, fetchImpl = fetch, timeoutMs = 60_000 } = {}) {
+  const token = env.MINIMAX_API_KEY?.trim()
+  if (!token) throw new Error('未配置 MINIMAX_API_KEY')
+  const res = await fetchImpl('https://api.minimax.io/v1/image_generation', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: env.MINIMAX_IMAGE_MODEL || 'image-01', prompt, aspect_ratio: '16:9', n: 1 }),
+    signal: AbortSignal.timeout(timeoutMs),
+  })
+  if (!res.ok) throw new Error(`MiniMax 生图返回 ${res.status}`)
+  const json = await res.json()
+  const url = json?.data?.image_urls?.[0]
+  if (!url) throw new Error(`MiniMax 生图失败: ${json?.base_resp?.status_msg || '未返回图片'}`)
+  const image = await fetchImpl(url, { signal: AbortSignal.timeout(20_000) })
+  if (!image.ok) throw new Error(`MiniMax 图片下载失败 ${image.status}`)
+  return Buffer.from(await image.arrayBuffer())
+}
+
+async function resolveImage({ alt, index, keyword, articleId, env, generate, generateMiniMax, upload }) {
+  const prompt = buildImagePrompt(alt)
+  const path = buildImagePath(articleId, index)
+  // 顺序：Cloudflare（每日免费 Neurons）→ MiniMax（Token Plan）→ picsum
   if (isImageGenerationEnabled(env)) {
     try {
-      const buffer = await generate(buildImagePrompt(alt), { env })
-      return await upload(buffer, buildImagePath(articleId, index), { env })
+      return await upload(await generate(prompt, { env }), path, { env })
     } catch (e) {
-      console.warn(`[Images] 第 ${index} 张生成失败，回落 picsum:`, e?.message)
+      console.warn(`[Images] 第 ${index} 张 Cloudflare 生图失败:`, e?.message)
+    }
+  }
+  if (isMiniMaxImageEnabled(env)) {
+    try {
+      return await upload(await generateMiniMax(prompt, { env }), path, { env })
+    } catch (e) {
+      console.warn(`[Images] 第 ${index} 张 MiniMax 生图失败，回落 picsum:`, e?.message)
     }
   }
   return getFallbackImageUrl(keyword, index)
@@ -139,6 +177,7 @@ export async function applyArticleImages(content, {
   articleId = '',
   env = process.env,
   generate = generateImage,
+  generateMiniMax = generateImageMiniMax,
   upload = uploadArticleImage,
   maxImages = MAX_IMAGES,
 } = {}) {
@@ -151,7 +190,7 @@ export async function applyArticleImages(content, {
 
   let result
   if (slots.length === 0) {
-    const url = await resolveImage({ alt: fallbackAlt, index: 1, keyword, articleId, env, generate, upload })
+    const url = await resolveImage({ alt: fallbackAlt, index: 1, keyword, articleId, env, generate, generateMiniMax, upload })
     result = insertAfterH1(cleanup(out), `![${fallbackAlt}](${url})`)
   } else {
     const urls = await Promise.all(slots.map((slot, i) => resolveImage({
@@ -161,6 +200,7 @@ export async function applyArticleImages(content, {
       articleId,
       env,
       generate,
+      generateMiniMax,
       upload,
     })))
     slots.forEach((slot, i) => {

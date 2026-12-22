@@ -69,7 +69,7 @@ src/
 - 质量：首行 H1 标题 + 正文 600–900 词；低于 500 词视为偏短，自动换模型重试。
 - 决策评审：`seo/review.js` 每篇调用一次 OpenRouter Decisions API，同时评审候选标题、无来源具体数据的风险、商业意图与返佣位；选中的标题写回 H1，返佣位写入 `offer` 标记，其余进入 cron 摘要。`DECISION_REVIEW_MODEL` / `DECISION_QUOTA_RESERVE` 可调；失败或剩余额度不足时改用 DeepSeek 兜底评审（严格 JSON，同字段），仍不阻塞发布。
 - 发布即推 IndexNow（Bing/Yandex）+ sitemap + SSR。
-- 配图：Cloudflare Workers AI（`CF_ACCOUNT_ID`/`CF_API_TOKEN`，每日 1 万 Neurons 免费）按正文 `![alt](gen:N)` 占位符生成插画，上传 Supabase Storage 公开 bucket `article-images`（先执行 `scripts/article-images-bucket.sql`，上传需 `SUPABASE_SERVICE_ROLE_KEY`）；生图/上传失败或未配置时回落 picsum。**不热链外部图片**（模型写出的 Unsplash/Pexels 链接一律替换）。
+- 配图：按正文 `![alt](gen:N)` 占位符生成插画并上传 Supabase Storage 公开 bucket `article-images`（先执行 `scripts/article-images-bucket.sql`，上传需 `SUPABASE_SERVICE_ROLE_KEY`）。生图源顺序：Cloudflare Workers AI（`CF_ACCOUNT_ID`/`CF_API_TOKEN`，每日 1 万 Neurons 免费）→ MiniMax `image-01`（复用 `MINIMAX_API_KEY`，HTTP 200 但 `base_resp` 非 0 也算失败）→ picsum。MiniMax 返回的 CDN 图先下载再托管，**不热链外部图片**（模型写出的 Unsplash/Pexels 链接一律替换）。
 - 社媒文案（X/Reddit/HN）在 `/seo` 后台按需生成 + 一键复制，**人工发布，不自动发帖**（防封号）。
 - 可观测性：`/api/health` 的 `lastCronSummary`（`dailyTotal` / `skipped` 原因 / `pendingTotal` 关键词余量 / 模型表现），巡检不用翻 Vercel 日志。
 

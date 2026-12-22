@@ -579,6 +579,41 @@ const capped = await applyArticleImages(many + '\n\n![broken marker](gen: 1)', {
 assert.equal((capped.match(/picsum\.photos/g) || []).length, 6)
 assert.ok(!capped.includes('gen:'))
 
+// MiniMax 生图：CF 未配置时用它；HTTP 200 但 base_resp 非 0 必须判失败
+const { isMiniMaxImageEnabled, generateImageMiniMax } = await import('../src/lib/seo/images.js')
+const mmEnv = {
+  NEXT_PUBLIC_SUPABASE_URL: 'https://test.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'service-role-test',
+  MINIMAX_API_KEY: 'mm-token',
+}
+assert.equal(isMiniMaxImageEnabled({ MINIMAX_API_KEY: 'k' }), false) // 缺 Storage 凭证
+assert.equal(isMiniMaxImageEnabled(mmEnv), true)
+const mmBytes = await generateImageMiniMax('a cat', {
+  env: mmEnv,
+  fetchImpl: async (url, init) => {
+    if (url === 'https://api.minimax.io/v1/image_generation') {
+      assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer mm-token')
+      return Response.json({ data: { image_urls: ['https://cdn.test/img.jpeg'] }, base_resp: { status_code: 0 } })
+    }
+    if (url === 'https://cdn.test/img.jpeg') return new Response(fakeBytes, { status: 200 })
+    throw new Error(`unexpected ${url}`)
+  },
+})
+assert.ok(mmBytes.equals(fakeBytes))
+await assert.rejects(() => generateImageMiniMax('a cat', {
+  env: mmEnv,
+  fetchImpl: async () => Response.json({ data: null, base_resp: { status_code: 2056, status_msg: 'Token Plan usage limit reached' } }),
+}), /Token Plan/)
+// CF 未配置 → 全部走 MiniMax 并上传自有 Storage，不落 picsum
+const mmIllustrated = await applyArticleImages(articleWithImages, {
+  keyword: 'how to use ChatGPT', title: 'T', articleId: 'abc123', env: mmEnv,
+  generate: async () => { throw new Error('CF 未配置，不应被调用') },
+  generateMiniMax: async () => fakeBytes,
+  upload: fakeUpload,
+})
+assert.ok(!mmIllustrated.includes('picsum.photos'))
+assert.ok(mmIllustrated.includes('abc123-2.jpg'))
+assert.ok(!mmIllustrated.includes('unsplash') && !mmIllustrated.includes('gen:'))
+
 // 12) 决策模型：请求格式、额度预留、候选标题清理、一次多问评审与失败降级
 const { askDecisions, canSpendFreeQuota, getDecisionKey, getFreeQuota } = await import('../src/lib/decision.js')
 const {
