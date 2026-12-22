@@ -10,6 +10,7 @@
 - **运行摘要**：`/api/health` 的 `lastCronSummary` 直接给出上次 cron 的生成篇数 / **当日累计 `dailyTotal`** / 跳过原因（`time-budget`·`consecutive-failures`·`keywords-exhausted`·`no-pending-keywords`·`daily-target-met`·`already-running`）/ 关键词余量 `pendingTotal` / 模型表现（ok·fail·short·quality）/ 账号切换（accounts，仅序号），巡检不用翻 Vercel 日志
 - **API 持久化代码**：Redis 保存 7 天模型评分快照和按错误类型过期的账号冷却；Supabase `api_call_logs` 保存脱敏调用记录，调度读取近 7 天历史；存储失败自动降级，不保存密钥、提示词或正文。service-role 与建表已配置
 - **文章质量**：提示词强制首行 H1 标题 + 正文 600–900 词（每节 ≥150 词）；正文低于 500 词视为偏短，自动换下一个免费模型重试（都不达标取最长）；单请求超时 25s→40s，避免长文被误杀
+- **薄内容拦截**（12/22 加）：截断（`finish_reason=length`、图片占位符没闭合、结尾不是完整句子）或低于 300 词（`SEO_MIN_PUBLISH_WORDS` 可调）的输出**不发布**，关键词留 pending 由下一档 cron 重试；摘要看 `thinContent` / `models.truncated`（12/21–12/22 审计：14 篇里 4 篇截断）
 - **免费内容 API**：Google News RSS（按 AI 实体查英文新闻，英文搜索侧信号）/ Hacker News / arXiv / GDELT / GitHub 无需新 Key，已接入每日选题并按来源轮转取题；GitHub 热榜改为 API 实时新 AI 项目榜（静态旧榜仅作降级）；Tavily Basic 复用现有 Key，为每篇生成补充实时来源（约 90 credits/月，免费额度 1000/月）
 - **搜索型选题 + 每日配比**：热点文章每日最多 1 篇（`SEO_NEWS_PER_DAY`，0 = 关闭），其余发存量搜索意图关键词；新闻选题先抽「读者会搜的实体词」，再按该词加一次 Tavily 意图检索，提示词点明读者搜的是什么。抽不出实体就退回「标题即话题」，整句英文标题不再要求重复 5-8 次
 - **决策模型**：每篇文章一次多问发布前评审（候选标题/编造风险/商业意图/返佣位），额度不足或失败时改走 DeepSeek 兜底；社媒文案在免费模型全失败时同样走 DeepSeek，不再退回模板；`/ai-decision` 每日 06:30 UTC（在文章生成前运行）生成一道唯一最优解井字棋题并保存两个免费决策模型的投票与概率，页面展示近 14 天成绩
@@ -48,14 +49,15 @@
 
 ## 🟡 观察 / 等待
 - [ ] **在 Vercel 配 `DEEPSEEK_API_KEY`**（DeepSeek 官方平台，按量付费）：免费模型全失败时兜底一次，代码已就绪。12/20、12/21 连续两天免费池被上游限流（429 挂 ~20s 才回、空内容），0 篇；配上后至少能出文。不配则维持「免费池差就 0 篇」。key 已在本地 `.env.local`，勿提交。
-- [ ] 每日巡检看 `lastCronSummary.dailyTotal` = 3（07:00 主跑 + 08:00 / 10:00 / 14:00 补位合计；Vercel cron 可能浮动几十分钟，正常）；没跑满先看 `skipped`，兜底是否生效看 `models.ok['deepseek/deepseek-flash']`
+- [ ] 每日巡检看 `lastCronSummary.dailyTotal` = 3（07:00 主跑 + 08:00 / 10:00 / 14:00 补位合计；Vercel cron 可能浮动几十分钟，正常）；没跑满先看 `skipped`，兜底是否生效看 `models.ok['deepseek/deepseek-flash']`；有文章因截断/偏短被拒看 `thinContent`（关键词会自动重试，不是故障）
 - [ ] 关键词池余量看 `lastCronSummary.pendingTotal`（12/14 余 112）：第二批已执行；**第三批 ~93 商业意图词 SQL 已生成待执行**（`scripts/english-keywords-3.sql`），执行后约再续 30 天燃料
 - [x] 12/14 补位验证通过（端到端）：手动触发补位跑 `doneBefore:2 → generated:1 → dailyTotal:3`，关键词正是回填后的 `how to use ChatGPT`（重写优先级生效，12/18 左右 14 篇重写完）。**08:00 定时补位也自动触发**（08:56 UTC，漂移 ~56 分钟），正确报 `daily-target-met` 跳过——Vercel 双 cron 注册、扣减、去重全部验证。失败原因已可见：gemma 系 `429 Provider returned error`（共享免费池限流，多模型兜底已覆盖）、nemotron 系偶发 `empty content`。社媒文案仍走模板兜底，max_tokens 已提到 3000 观察明天是否恢复 LLM 文案
 - [x] 存量 14 篇重写：`rewrite-thin-articles.sql` 已于 12/14 在 Supabase 执行，当天已重写 2 篇（ChatGPT vs Claude / best AI tools for coding）。按 keyword upsert 覆盖旧文、换新 URL、旧链接 404（未被收录，损失小）。进度看 `lastCronSummary.results`
 - [x] 重写优先级回填 SQL 已执行并验证：12/14 补位跑取到的正是 `how to use ChatGPT`，14 篇约 12/18 重写完
 - [x] **Google Search Console**：DNS 验证完成（TXT 记录已确认）+ sitemap 已提交（12/14）。旧中文页全 404、索引残留数周内自清；新英文页等收录起量，GSC 后台可看收录状态/覆盖错误，重点页可手动 Request Indexing
 - [ ] GA4 把 `affiliate_click` / `lead_open` 设为转化
-- [ ] 文章配图（Cloudflare Workers AI）待启用：把 `CF_ACCOUNT_ID`/`CF_API_TOKEN`（Workers AI Read+Edit）配到 Vercel 与 .env.local，并在 Supabase 执行 `scripts/article-images-bucket.sql`；未配时新文章回落 picsum 随机图
+- [ ] **执行 `scripts/article-images-bucket.sql`（Supabase → SQL Editor）**：12/22 审计发现最近 14 篇配图全部回落 picsum；本地实测 MiniMax `image-01` 接口正常出图，失败在「上传 Supabase Storage」这步（bucket `article-images` 未建，或 service-role 未配）。执行后新文章配图即走自有存储；原因看 `lastCronSummary.images.errors`（如 `minimax: Bucket not found`）。Cloudflare Workers AI（`CF_ACCOUNT_ID`/`CF_API_TOKEN`）仍可选，未配不影响
+- [ ] 12/21–12/22 已发布的 4 篇截断文章（`mxxdbof9uzgi` 57 词碎片、`mxy1yoibgsr9` 242 词、`mxy2asmz5dra`、`mxson2lawb4x`）**先不动**（12/22 用户决定）；要重写就把对应关键词改回 pending 让引擎重新生成
 
 ## ⏳ 规模期再做（收益低/风险高，延后）
 - [ ] 根布局静态化渲染（日 UV 上千后再做）

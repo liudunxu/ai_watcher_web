@@ -55,7 +55,7 @@ assert.ok(goodHtml.includes('src="https://cdn.example.com/a.jpg"'))
 assert.ok(goodHtml.includes('href="https://example.com"'))
 
 // 3) 模型与账号：质量/实测表现排序；Key 去重；仅账号限制触发换 Key
-const { orderModels, scoreArticleQuality, getOpenRouterApiKeys, shouldSwitchAccount, generateSEOArticle, getAccountRunStats, buildMetaDescription, isUsableFreeModel, getModelTiming, getModelRunStats, resetRunState, untriedFirst } =
+const { orderModels, scoreArticleQuality, getOpenRouterApiKeys, shouldSwitchAccount, generateSEOArticle, getAccountRunStats, buildMetaDescription, isUsableFreeModel, getModelTiming, getModelRunStats, resetRunState, untriedFirst, isTruncatedArticle, rejectArticleReason, getMinPublishWords } =
   await import('../src/lib/seo/generator.js')
 // 同一次运行里刚失败过的模型不再重复试；全失败过时退回完整列表
 assert.deepEqual(untriedFirst(['a', 'b'], { a: 1 }), ['b'])
@@ -80,6 +80,20 @@ assert.equal(orderModels(available, qualityStats)[0], 'plain/model')
 const qualityArticle = `# Good Title\n\n## One\n${Array(600).fill('word').join(' ')}\n\n## Two\n\n## Three`
 assert.equal(scoreArticleQuality(qualityArticle), 4)
 assert.equal(scoreArticleQuality('short'), 0)
+// 截断与碎片：写了一半的输出绝不发布（12/21-12/22 有 4/14 篇断在半句上）
+const completeArticle = `# Good Title\n\nIntro sentence.\n\n## 1. One\n\n${'word '.repeat(400)}\n\n<!-- titles: Good Title | Alt One | Alt Two -->`
+assert.equal(isTruncatedArticle(completeArticle), false)
+assert.equal(isTruncatedArticle('# T\n\nIntro paragraph that stops mid sentence'), true)
+assert.equal(isTruncatedArticle('# T\n\nIntro.\n\n![Two laptops side by side on a desk at sunset](gen:1'), true)
+assert.equal(isTruncatedArticle('# T\n\nIntro.\n\n## Last\n\nA full final sentence.'), false) // 漏写 titles 行但句子完整
+assert.equal(isTruncatedArticle('# T\n\nBody.\n\n| a | b |\n| - | - |\n| 1 | 2 |'), false) // 表格结尾不算没写完
+assert.equal(isTruncatedArticle(''), true)
+assert.equal(getMinPublishWords({}), 300)
+assert.equal(getMinPublishWords({ SEO_MIN_PUBLISH_WORDS: '450' }), 450)
+assert.equal(getMinPublishWords({ SEO_MIN_PUBLISH_WORDS: 'abc' }), 300)
+assert.equal(rejectArticleReason(completeArticle), null)
+assert.match(rejectArticleReason(`${'word '.repeat(120).trim()}.`), /^too short \(120 words\)/)
+assert.match(rejectArticleReason('# T\n\nIntro that stops mid sentence'), /^truncated/)
 // meta description：不在半个词/半个句子上硬切；首段缺失用英文兜底
 assert.equal(buildMetaDescription('Short intro that fits.', 'kw'), 'Short intro that fits.')
 assert.equal(buildMetaDescription('', 'best free ai tools'), 'best free ai tools — a plain-English guide')
@@ -254,7 +268,9 @@ const completionKeys = []
 const deepseekKeys = []
 const minimaxKeys = []
 let failOpenRouter = false
+let truncatedOpenRouter = false
 let deepseekEmptyOnce = false
+const truncatedArticle = '# T\n\nIntro paragraph that stops mid sentence'
 const tavilyQueries = []
 let completionPrompt = ''
 process.env.OPENROUTER_API_KEY = 'test-primary'
@@ -277,6 +293,13 @@ globalThis.fetch = async (input, init) => {
     const key = new Headers(init?.headers).get('authorization')?.replace('Bearer ', '')
     completionKeys.push(key)
     completionPrompt = JSON.parse(init.body).messages[0].content
+    if (truncatedOpenRouter) {
+      // 模拟模型写到一半就断（半句结尾、无 titles 行）
+      return Response.json({
+        id: 'chatcmpl-truncated', object: 'chat.completion', created: 0, model: 'qwen/qwen-72b',
+        choices: [{ index: 0, message: { role: 'assistant', content: truncatedArticle }, finish_reason: 'stop' }],
+      })
+    }
     if (failOpenRouter) {
       return Response.json({ error: { code: 429, message: 'Provider returned error' } }, { status: 429 })
     }
@@ -350,7 +373,18 @@ try {
   resetRunState()
   assert.equal(getModelTiming().attempts, 0)
   assert.deepEqual(getModelRunStats().ok, {})
+  assert.deepEqual(getModelRunStats().truncated, {})
   assert.deepEqual(getAccountRunStats().limited, {})
+
+  // 截断/碎片端到端：模型只返回半截正文时宁可当天少一篇，也不发碎片（关键词留 pending，下一档 cron 重试）
+  truncatedOpenRouter = true
+  try {
+    await assert.rejects(() => generateSEOArticle('truncated test'), error => error.code === 'thin-content')
+    assert.equal(getModelRunStats().truncated['qwen/qwen-72b'], 1)
+  } finally {
+    truncatedOpenRouter = false
+    resetRunState()
+  }
 
   // 商业意图文章：vs 要对比表与明确推荐，pricing 要价格表且不许编价格，并检索官网一手信息
   const { commercialKind } = await import('../src/lib/seo/generator.js')
@@ -546,6 +580,7 @@ const articleWithImages = [
 ].join('\n')
 const originalWarn2 = console.warn
 console.warn = () => {}
+const imageStats = { generated: 0, fallback: 0, errors: [] }
 let illustrated
 try {
   illustrated = await applyArticleImages(articleWithImages, {
@@ -558,10 +593,15 @@ try {
       return fakeBytes
     },
     upload: fakeUpload,
+    stats: imageStats,
   })
 } finally {
   console.warn = originalWarn2
 }
+// 配图去向要能进 cron 摘要：哪几张生成成功、哪张回落、为什么回落
+assert.equal(imageStats.generated, 2)
+assert.equal(imageStats.fallback, 1)
+assert.deepEqual(imageStats.errors, ['cloudflare: neurons exhausted'])
 assert.deepEqual([...uploaded].sort(), ['abc123-1.jpg', 'abc123-3.jpg'])
 assert.ok(illustrated.includes('![A robot sorting a messy inbox into neat folders](https://test.supabase.co/storage/v1/object/public/article-images/abc123-1.jpg)'))
 assert.ok(illustrated.includes(`![A person comparing two laptop screens side by side](${getFallbackImageUrl('how to use ChatGPT', 2)})`))
@@ -592,6 +632,22 @@ const capped = await applyArticleImages(many + '\n\n![broken marker](gen: 1)', {
 })
 assert.equal((capped.match(/picsum\.photos/g) || []).length, 6)
 assert.ok(!capped.includes('gen:'))
+// 被截断、括号没闭合的 gen: 标记同样不能残留在正文里（否则会渲染成正文乱码）
+const brokenTail = await applyArticleImages('# T\n\nIntro.\n\n![Two laptops side by side on a desk at sunset](gen:1', {
+  keyword: 'kw', title: 'T', articleId: 'abc', env: {},
+  generate: async () => fakeBytes, upload: fakeUpload,
+})
+assert.ok(!brokenTail.includes('gen:'))
+assert.ok(brokenTail.includes('Illustration for T'))
+// 一个生图源都没配置：摘要里要写明「未配置」，而不是只看到 picsum
+const noSourceStats = { generated: 0, fallback: 0, errors: [] }
+await applyArticleImages('# T\n\nIntro.', {
+  keyword: 'kw', title: 'T', articleId: 'abc', env: {},
+  generate: async () => fakeBytes, upload: fakeUpload, stats: noSourceStats,
+})
+assert.equal(noSourceStats.generated, 0)
+assert.equal(noSourceStats.fallback, 1)
+assert.match(noSourceStats.errors[0], /^picsum: 未配置生图凭证/)
 
 // MiniMax 生图：CF 未配置时用它；HTTP 200 但 base_resp 非 0 必须判失败
 const { isMiniMaxImageEnabled, generateImageMiniMax } = await import('../src/lib/seo/images.js')
@@ -627,6 +683,26 @@ const mmIllustrated = await applyArticleImages(articleWithImages, {
 assert.ok(!mmIllustrated.includes('picsum.photos'))
 assert.ok(mmIllustrated.includes('abc123-2.jpg'))
 assert.ok(!mmIllustrated.includes('unsplash') && !mmIllustrated.includes('gen:'))
+// 上传失败（bucket 没建 / service-role 没配）时：回落 picsum，并把原因带进摘要，相同原因只记一条
+const mmFailStats = { generated: 0, fallback: 0, errors: [] }
+const originalWarnMm = console.warn
+console.warn = () => {}
+let mmFailed
+try {
+  mmFailed = await applyArticleImages(articleWithImages, {
+    keyword: 'kw', title: 'T', articleId: 'abc', env: mmEnv,
+    generate: async () => { throw new Error('CF 未配置，不应被调用') },
+    generateMiniMax: async () => fakeBytes,
+    upload: async () => { throw new Error('Bucket not found') },
+    stats: mmFailStats,
+  })
+} finally {
+  console.warn = originalWarnMm
+}
+assert.equal(mmFailStats.generated, 0)
+assert.equal(mmFailStats.fallback, 3)
+assert.deepEqual(mmFailStats.errors, ['minimax: Bucket not found'])
+assert.equal((mmFailed.match(/picsum\.photos/g) || []).length, 3)
 
 // 12) 决策模型：请求格式、额度预留、候选标题清理、一次多问评审与失败降级
 const { askDecisions, canSpendFreeQuota, getDecisionKey, getFreeQuota } = await import('../src/lib/decision.js')

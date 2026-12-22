@@ -47,7 +47,7 @@ async function getAvailableFreeModels() {
 
 // 本次函数调用内的模型实测表现：成功且结构完整的优先，失败/偏短的排后。
 // err 记录每个模型最近一次失败原因（cron 脱敏后写摘要），不翻 Vercel 日志也能诊断。
-const runStats = { ok: {}, fail: {}, short: {}, quality: {}, err: {} }
+const runStats = { ok: {}, fail: {}, short: {}, truncated: {}, quality: {}, err: {} }
 const accountRunStats = { ok: {}, fail: {}, limited: {} }
 // 本次调用的时间去向：模型请求 / 检索。cron 摘要里用它定位「一篇失败也烧掉 200 多秒」。
 const runTiming = { attempts: 0, modelMs: 0, researchMs: 0 }
@@ -85,6 +85,7 @@ export function getModelRunStats() {
     ok: { ...runStats.ok },
     fail: { ...runStats.fail },
     short: { ...runStats.short },
+    truncated: { ...runStats.truncated },
     quality: { ...runStats.quality },
     err: { ...runStats.err },
   }
@@ -202,15 +203,59 @@ function countWords(text) {
 }
 
 /**
+ * 发布硬底线：低于此词数的内容一律不发布（关键词留 pending，下一档 cron 重试）。
+ * 巡检发现免费模型会返回 50-250 词的碎片（推理把 max_tokens 烧完），这种页面没有收录价值；
+ * 300 只挡碎片级内容，450-470 词这种「偏短但完整」的仍可发。SEO_MIN_PUBLISH_WORDS 可调。
+ */
+export function getMinPublishWords(env = process.env) {
+  const parsed = parseInt(env.SEO_MIN_PUBLISH_WORDS || '', 10)
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : 300
+}
+
+// 提示词要求最后一行是 titles 注释：带完整注释说明模型写完了整篇
+const TITLES_TAIL_RE = /<!--\s*titles:[\s\S]*?-->\s*$/i
+// 标题/表格/图片/代码/引用/列表结尾不参与「句子是否写完」的判断
+const NON_PROSE_TAIL_RE = /^(#{1,6}\s|\||!\[|```|>|[-*]\s|\d+[.)]\s)/
+
+/**
+ * 正文是否被截断（模型写到一半就断了）。finish_reason 由调用方判断，这里只看文本：
+ * - 图片/链接占位符没闭合（`![alt](gen:1` 这种断法会直接渲染成正文乱码）；
+ * - 结尾不是 titles 注释行，且最后一行散文没有句末标点。
+ */
+export function isTruncatedArticle(text) {
+  const raw = String(text || '')
+  const lines = raw.split('\n').map(line => line.trim()).filter(Boolean)
+  if (!lines.length) return true
+  if (TITLES_TAIL_RE.test(raw.trim())) return false
+  const last = lines[lines.length - 1]
+  if (/!\[[^\]\n]*\]\([^)\n]*$/.test(last) || /!\[[^\]\n]*$/.test(last)) return true
+  if (NON_PROSE_TAIL_RE.test(last)) return false
+  return !/[.!?:;)"”’\]…]$/.test(last)
+}
+
+/**
+ * 文章级拒绝原因（null = 可发布）。截断或低于发布底线的输出绝不能进「取最长」兜底，
+ * 否则半截内容会被当成文章发出去。
+ */
+export function rejectArticleReason(text, { minPublishWords = getMinPublishWords() } = {}) {
+  if (isTruncatedArticle(text)) return 'truncated (incomplete tail)'
+  const words = countWords(text)
+  if (words < minPublishWords) return `too short (${words} words)`
+  return null
+}
+
+/**
  * 付费兜底：文章生成在免费模型全部失败后调用，依次 failover（MiniMax → DeepSeek）。
  * 发布前评审（review.js）与社媒文案也复用同一入口。
- * @returns {{text: string, statKey: string}|null} 全未配置或全部失败返回 null。
+ * @returns {{text: string|null, statKey?: string, reason?: string}} 成功带 text；失败时 text 为 null，reason 是最后一次失败原因。
+ * @param {(text: string) => (string|null)} [options.validate] 可选的内容校验：返回拒绝原因即判失败（文章生成用它挡截断/碎片）。
  * 成功/失败记入运行摘要（statKey = 提供方/模型）与 API 日志（provider=提供方 id，不影响免费模型评分）。
  */
-export async function callFallback(prompt, maxTokens) {
-  // 空内容是偶发（推理把 max_tokens 烧完、上游抖动），值得整链再试一轮；纯 401/429 是确定性的，不重试
+export async function callFallback(prompt, maxTokens, { validate } = {}) {
+  // 空内容/截断是偶发（推理把 max_tokens 烧完、上游抖动），值得整链再试一轮；纯 401/429 是确定性的，不重试
+  let lastReason = ''
   for (let pass = 0; pass < 2; pass++) {
-    let sawEmpty = false
+    let sawRetryable = false
     for (const provider of FALLBACK_PROVIDERS) {
       const client = getFallbackClient(provider)
       if (!client) continue
@@ -223,22 +268,30 @@ export async function callFallback(prompt, maxTokens) {
           messages: [{ role: 'user', content: prompt }],
           max_tokens: maxTokens,
         }))
-        const text = completion.choices?.[0]?.message?.content
-        if (!text) sawEmpty = true
-        if (text) {
+        const choice = completion.choices?.[0]
+        const text = choice?.message?.content
+        // 截断（finish_reason=length）或调用方校验不通过（半截正文/低于发布底线）都按失败处理，绝不返回半截内容
+        const reason = !text ? 'empty content'
+          : choice?.finish_reason === 'length' ? 'truncated (finish_reason=length)'
+          : validate ? validate(text) : null
+        if (reason) {
+          if (!text || reason.startsWith('truncated')) sawRetryable = true
+          lastReason = reason
+          runStats.fail[statKey] = (runStats.fail[statKey] || 0) + 1
+          runStats.err[statKey] = reason
+          if (reason.startsWith('truncated')) runStats.truncated[statKey] = (runStats.truncated[statKey] || 0) + 1
+        } else {
           runStats.ok[statKey] = (runStats.ok[statKey] || 0) + 1
           console.log(`[Generator] ${provider.id} 兜底成功`)
-        } else {
-          runStats.fail[statKey] = (runStats.fail[statKey] || 0) + 1
-          runStats.err[statKey] = 'empty content'
         }
         recordApiCall({
           provider: provider.id, accountSlot: provider.id, model: provider.model,
-          outcome: text ? 'success' : 'error', httpStatus: 200,
-          error: text ? undefined : 'empty content', latencyMs: Date.now() - startedAt,
+          outcome: reason ? 'error' : 'success', httpStatus: 200,
+          error: reason || undefined, latencyMs: Date.now() - startedAt,
         }).catch(() => {})
-        if (text) return { text, statKey }
+        if (!reason) return { text, statKey }
       } catch (e) {
+        lastReason = String(e?.message || 'unknown')
         runStats.fail[statKey] = (runStats.fail[statKey] || 0) + 1
         runStats.err[statKey] = String(e?.message || 'unknown').slice(0, 160)
         recordApiCall({
@@ -249,9 +302,10 @@ export async function callFallback(prompt, maxTokens) {
         console.warn(`[Generator] ${provider.id} 兜底失败:`, e?.message)
       }
     }
-    if (!sawEmpty) break
+    if (!sawRetryable) break
   }
-  return null
+  // text 为空时带上最后一次失败原因：调用方据此区分「模型都挂了」与「内容不可发布」
+  return { text: null, reason: lastReason }
 }
 
 /**
@@ -271,7 +325,10 @@ async function callOpenRouter(prompt, maxTokens, { minWords = 0, budgetMs = CALL
   for (const [accountId, until] of persistent.limitedAccounts) limitedAccounts.set(accountId, until)
   const models = orderModels(available, mergeModelStats(persistent.stats, runStats))
   let lastErr
-  let best = null // 偏短但可用的结果，兜底用
+  let best = null // 偏短但达到发布底线的结果，兜底用
+  let sawText = false // 有模型返回了正文却被拒（截断/碎片），用于区分「模型都挂了」与「内容不可发布」
+  let lastReject = ''
+  const minPublishWords = getMinPublishWords()
   const deadline = Date.now() + budgetMs
   for (const model of untriedFirst(models, runStats.fail)) {
     if (Date.now() >= deadline) break
@@ -289,27 +346,44 @@ async function callOpenRouter(prompt, maxTokens, { minWords = 0, budgetMs = CALL
           messages: [{ role: 'user', content: prompt }],
           max_tokens: maxTokens,
         }))
-        const text = completion.choices?.[0]?.message?.content
+        const choice = completion.choices?.[0]
+        const text = choice?.message?.content
         if (text) {
           const words = countWords(text)
-          const isShort = minWords > 0 && words < minWords
-          const qualityScore = minWords > 0 ? scoreArticleQuality(text) : 0
+          // 文章生成才做发布级校验：截断或碎片级输出按失败记，绝不进「取最长」兜底
+          const reject = minWords > 0 ? rejectArticleReason(text, { minPublishWords }) : null
+          const isShort = !reject && minWords > 0 && words < minWords
+          const qualityScore = minWords > 0 && !reject ? scoreArticleQuality(text) : 0
           // 遥测尽力而为，不在生成循环里等待：Redis/Supabase 没有超时，一慢就会把免费尝试预算拖爆
           recordApiCall({
-            accountSlot: account.id, model, outcome: isShort ? 'short' : 'success', httpStatus: 200,
+            accountSlot: account.id, model,
+            outcome: reject ? (reject.startsWith('truncated') ? 'error' : 'short') : isShort ? 'short' : 'success',
+            httpStatus: 200, error: reject || undefined,
             qualityScore, latencyMs: Date.now() - startedAt,
           }).catch(() => {})
           activeAccount = accountIndex
           accountRunStats.ok[account.id] = (accountRunStats.ok[account.id] || 0) + 1
-          if (!isShort) {
+          if (reject) {
+            sawText = true
+            lastReject = reject
+            if (reject.startsWith('truncated')) {
+              runStats.fail[model] = (runStats.fail[model] || 0) + 1
+              runStats.truncated[model] = (runStats.truncated[model] || 0) + 1
+            } else {
+              runStats.short[model] = (runStats.short[model] || 0) + 1
+            }
+            runStats.err[model] = reject
+            console.warn('[Generator] 输出不可发布，换下一个模型:', model, account.id, reject)
+          } else if (!isShort) {
             runStats.ok[model] = (runStats.ok[model] || 0) + 1
             if (minWords) runStats.quality[model] = (runStats.quality[model] || 0) + qualityScore
             console.log('[Generator] OpenRouter 成功:', model, account.id)
             return text
+          } else {
+            runStats.short[model] = (runStats.short[model] || 0) + 1
+            if (!best || words > countWords(best)) best = text
+            console.warn('[Generator] 内容偏短，换下一个模型:', model, account.id, words, '词')
           }
-          runStats.short[model] = (runStats.short[model] || 0) + 1
-          if (!best || words > countWords(best)) best = text
-          console.warn('[Generator] 内容偏短，换下一个模型:', model, account.id, words, '词')
         } else {
           // 返回空内容同样记为模型失败，下次调用排后；账号仍然可用。
           runStats.fail[model] = (runStats.fail[model] || 0) + 1
@@ -342,13 +416,23 @@ async function callOpenRouter(prompt, maxTokens, { minWords = 0, budgetMs = CALL
     }
   }
   // 免费模型全失败 → 付费提供方依次兜底（MiniMax → DeepSeek）；偏短时与免费模型的最长结果比较，取较长的那份
-  const fallback = await callFallback(prompt, maxTokens)
+  const fallback = await callFallback(prompt, maxTokens, {
+    validate: minWords > 0 ? text => rejectArticleReason(text, { minPublishWords }) : undefined,
+  })
   if (fallback?.text) {
     const text = fallback.text
     if (!minWords || countWords(text) >= minWords) return text
+    runStats.short[fallback.statKey] = (runStats.short[fallback.statKey] || 0) + 1
     if (!best || countWords(text) > countWords(best)) best = text
   }
   if (best) return best
+  // 有正文但全部不可发布（截断/碎片）：宁可当天少一篇，也不发半截内容；关键词留 pending，下一档 cron 重试
+  const contentReason = lastReject || (/^(truncated|too short)/.test(fallback?.reason || '') ? fallback.reason : '')
+  if (sawText || contentReason) {
+    const error = new Error(`文章内容不可发布（${contentReason || 'unknown'}），关键词留待重试`)
+    error.code = 'thin-content'
+    throw error
+  }
   throw new Error(`OpenRouter 免费模型均失败: ${lastErr?.message || 'unknown'}`)
 }
 

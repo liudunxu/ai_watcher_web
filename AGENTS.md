@@ -66,11 +66,11 @@ src/
 - API 持久化：`seo/telemetry.js` 用 Redis 保存模型评分快照（7 天 TTL）和账号冷却（按错误类型自动过期）；Supabase `api_call_logs` 保存脱敏调用记录，调度读取近 7 天历史。存储失败自动降级，不存密钥、提示词或正文；首次启用执行 `scripts/api-call-logs.sql` 并配置 `SUPABASE_SERVICE_ROLE_KEY`，未配置时仅 Redis 生效。
 - 多 Key：`OPENROUTER_API_KEY` 保留主 Key，可选 `OPENROUTER_API_KEYS` 配置额外已有 Key（逗号/空白分隔）；401/402、预算 403、OpenRouter 平台 429 自动换 Key并记录冷却，模型自身错误换模型；健康摘要 `accounts` 只暴露账号序号。
 - 搜索型选题：新闻类选题先抽「读者会搜的实体词」（`lib/seo/intent.js`，如 GPT-5.2 / Claude 4.5 Sonnet）作为写作焦点，并按该词加一次 Tavily 意图检索（3 条短摘要，1 credit），提示词点明「读者搜的是什么」；抽不出实体就退回「标题即话题」，整句英文标题不再要求重复 5-8 次。热点每日上限按「当日已发布热点数」扣减（`lib/seo/mix.js`），配额用完不再抓热点。
-- 质量：首行 H1 标题 + 正文 600–900 词；低于 500 词视为偏短，自动换模型重试。
+- 质量：首行 H1 标题 + 正文 600–900 词；低于 500 词视为偏短，自动换模型重试。**截断（`finish_reason=length`、图片占位符没闭合、结尾不是完整句子）或低于 300 词（`SEO_MIN_PUBLISH_WORDS` 可调）的输出一律不发布**：不进「取最长」兜底，关键词留 pending 由下一档 cron 重试；摘要里看 `thinContent` 与 `models.truncated`。
 - 商业意图词（`commercialKind`：vs / pricing / alternatives / best-for / review）走专用模板：对比表、价格表或清单，并额外检索官网一手来源（`keyword official`），**禁止编造价格/套餐/数字**，没有来源就写 undisclosed；返佣位仍走 `offer` 标记，链接填进 `lib/offers.js` 即生效。
 - 决策评审：`seo/review.js` 每篇调用一次 OpenRouter Decisions API，同时评审候选标题、无来源具体数据的风险、商业意图与返佣位；选中的标题写回 H1，返佣位写入 `offer` 标记，其余进入 cron 摘要。`DECISION_REVIEW_MODEL` / `DECISION_QUOTA_RESERVE` 可调；失败或剩余额度不足时改用 DeepSeek 兜底评审（严格 JSON，同字段），仍不阻塞发布。
 - 发布即推 IndexNow（Bing/Yandex）+ sitemap + SSR。
-- 配图：按正文 `![alt](gen:N)` 占位符生成插画并上传 Supabase Storage 公开 bucket `article-images`（先执行 `scripts/article-images-bucket.sql`，上传需 `SUPABASE_SERVICE_ROLE_KEY`）。生图源顺序：Cloudflare Workers AI（`CF_ACCOUNT_ID`/`CF_API_TOKEN`，每日 1 万 Neurons 免费）→ MiniMax `image-01`（复用 `MINIMAX_API_KEY`，HTTP 200 但 `base_resp` 非 0 也算失败）→ picsum。MiniMax 返回的 CDN 图先下载再托管，**不热链外部图片**（模型写出的 Unsplash/Pexels 链接一律替换）。
+- 配图：按正文 `![alt](gen:N)` 占位符生成插画并上传 Supabase Storage 公开 bucket `article-images`（先执行 `scripts/article-images-bucket.sql`，上传需 `SUPABASE_SERVICE_ROLE_KEY`）。生图源顺序：Cloudflare Workers AI（`CF_ACCOUNT_ID`/`CF_API_TOKEN`，每日 1 万 Neurons 免费）→ MiniMax `image-01`（复用 `MINIMAX_API_KEY`，HTTP 200 但 `base_resp` 非 0 也算失败）→ picsum。MiniMax 返回的 CDN 图先下载再托管，**不热链外部图片**（模型写出的 Unsplash/Pexels 链接一律替换）。每个图位的去向与失败原因写进 cron 摘要 `images`（`generated` / `fallback` / `errors`，如 `minimax: Bucket not found` 或 `picsum: 未配置生图凭证`），全回落 picsum 时不用翻 Vercel 日志就能定位。
 - 社媒文案（X/Reddit/HN）在 `/seo` 后台按需生成 + 一键复制，**人工发布，不自动发帖**（防封号）。
 - 可观测性：`/api/health` 的 `lastCronSummary`（`dailyTotal` / `skipped` 原因 / `pendingTotal` 关键词余量 / 模型表现），巡检不用翻 Vercel 日志。
 

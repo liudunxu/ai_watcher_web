@@ -132,24 +132,47 @@ export async function generateImageMiniMax(prompt, { env = process.env, fetchImp
   return Buffer.from(await image.arrayBuffer())
 }
 
-async function resolveImage({ alt, index, keyword, articleId, env, generate, generateMiniMax, upload }) {
+/** 记录图位结果到 stats（可选）：cron 摘要靠它看出「为什么全是 picsum」 */
+function recordImageResult(stats, source, error) {
+  if (!stats) return
+  if (!Array.isArray(stats.errors)) stats.errors = []
+  if (source === 'picsum') stats.fallback = (stats.fallback || 0) + 1
+  else if (!error) stats.generated = (stats.generated || 0) + 1 // 失败尝试只记原因，不算生成成功
+  if (error && stats.errors.length < 5) {
+    const reason = `${source}: ${String(error?.message || error).slice(0, 120)}`
+    if (!stats.errors.includes(reason)) stats.errors.push(reason)
+  }
+}
+
+async function resolveImage({ alt, index, keyword, articleId, env, generate, generateMiniMax, upload, stats }) {
   const prompt = buildImagePrompt(alt)
   const path = buildImagePath(articleId, index)
+  let attempted = false
   // 顺序：Cloudflare（每日免费 Neurons）→ MiniMax（Token Plan）→ picsum
   if (isImageGenerationEnabled(env)) {
+    attempted = true
     try {
-      return await upload(await generate(prompt, { env }), path, { env })
+      const url = await upload(await generate(prompt, { env }), path, { env })
+      recordImageResult(stats, 'cloudflare')
+      return url
     } catch (e) {
       console.warn(`[Images] 第 ${index} 张 Cloudflare 生图失败:`, e?.message)
+      recordImageResult(stats, 'cloudflare', e)
     }
   }
   if (isMiniMaxImageEnabled(env)) {
+    attempted = true
     try {
-      return await upload(await generateMiniMax(prompt, { env }), path, { env })
+      const url = await upload(await generateMiniMax(prompt, { env }), path, { env })
+      recordImageResult(stats, 'minimax')
+      return url
     } catch (e) {
       console.warn(`[Images] 第 ${index} 张 MiniMax 生图失败，回落 picsum:`, e?.message)
+      recordImageResult(stats, 'minimax', e)
     }
   }
+  // 一个生图源都没配置：把「未配置」也记进摘要，否则巡检只看到 picsum 却不知道原因
+  recordImageResult(stats, 'picsum', attempted ? null : new Error('未配置生图凭证（CF 或 MINIMAX_API_KEY + Storage 凭证）'))
   return getFallbackImageUrl(keyword, index)
 }
 
@@ -170,6 +193,7 @@ function cleanup(content) {
  * - 占位符 gen:N 与模型写出的外部 URL 都算图位，最多处理 maxImages 个，超出的直接删掉；
  * - 一个图位都没有时按标题补一张 hero；
  * - 每个图位：优先生成并托管，失败回落 picsum。
+ * - stats（可选）：{ generated, fallback, errors }，把「为什么回落 picsum」带出去，cron 摘要不用翻日志。
  */
 export async function applyArticleImages(content, {
   keyword = '',
@@ -180,6 +204,7 @@ export async function applyArticleImages(content, {
   generateMiniMax = generateImageMiniMax,
   upload = uploadArticleImage,
   maxImages = MAX_IMAGES,
+  stats = null,
 } = {}) {
   let out = String(content || '')
   const all = parseArticleImages(out)
@@ -190,7 +215,7 @@ export async function applyArticleImages(content, {
 
   let result
   if (slots.length === 0) {
-    const url = await resolveImage({ alt: fallbackAlt, index: 1, keyword, articleId, env, generate, generateMiniMax, upload })
+    const url = await resolveImage({ alt: fallbackAlt, index: 1, keyword, articleId, env, generate, generateMiniMax, upload, stats })
     result = insertAfterH1(cleanup(out), `![${fallbackAlt}](${url})`)
   } else {
     const urls = await Promise.all(slots.map((slot, i) => resolveImage({
@@ -202,12 +227,13 @@ export async function applyArticleImages(content, {
       generate,
       generateMiniMax,
       upload,
+      stats,
     })))
     slots.forEach((slot, i) => {
       out = out.replaceAll(slot.fullMatch, `![${altOf(slot)}](${urls[i]})`)
     })
     result = cleanup(out)
   }
-  // 兜底：清掉格式写坏、没被解析到的 gen: 残留标记，避免渲染成坏图
-  return result.replace(/!\[[^\]\n]*\]\(\s*gen:[^)\n(]*\)/gi, '').replace(/\n{3,}/g, '\n\n')
+  // 兜底：清掉格式写坏、没被解析到的 gen: 残留标记（含被截断、括号没闭合的），避免渲染成正文乱码
+  return result.replace(/!\[[^\]\n]*\]\(\s*gen:[^)\n]*(?:\)|(?=\s|$))/gi, '').replace(/\n{3,}/g, '\n\n')
 }

@@ -231,7 +231,7 @@ export async function GET(request) {
         consecutiveFailures = 0
       } catch (e) {
         console.error('[SEO Cron] 生成失败:', row.keyword, e?.message)
-        results.push({ success: false, keyword: row.keyword, error: e?.message })
+        results.push({ success: false, keyword: row.keyword, error: e?.message, code: e?.code })
         // 失败篇目同样计入耗时估算：只按成功篇目估算会偏小，护栏会在剩余时间不够时再放行一篇，函数被强杀
         durations.push(Date.now() - t0)
         consecutiveFailures++
@@ -245,6 +245,18 @@ export async function GET(request) {
 
     const generated = results.filter(r => r.success).length
     if (!skipped && generated < remaining) skipped = 'keywords-exhausted'
+
+    // 配图去向：全回落 picsum 时能直接看出是「未配置凭证」还是「生图/上传报错」，不用翻 Vercel 日志
+    const images = results.reduce((acc, r) => {
+      if (!r.images) return acc
+      acc.generated += r.images.generated || 0
+      acc.fallback += r.images.fallback || 0
+      for (const reason of r.images.errors || []) {
+        const clean = sanitizeError(reason)
+        if (acc.errors.length < 5 && !acc.errors.includes(clean)) acc.errors.push(clean)
+      }
+      return acc
+    }, { generated: 0, fallback: 0, errors: [] })
 
     // 模型失败原因对外暴露前同样脱敏
     const modelStats = getModelRunStats()
@@ -264,11 +276,15 @@ export async function GET(request) {
       newsDoneToday: newsDoneToday || 0,
       newsQuota,
       durationMs: Date.now() - startedAt,
+      // 内容不可发布（截断/碎片）的篇数：关键词仍是 pending，下一档 cron 会重试
+      thinContent: results.filter(r => r.code === 'thin-content').length,
+      images,
       results: results.map(r => ({
         keyword: r.keyword,
         ok: !!r.success,
         pagePath: r.pagePath,
         review: r.review,
+        code: r.code,
         error: r.success ? undefined : sanitizeError(r.error),
       })),
       models: modelStats,

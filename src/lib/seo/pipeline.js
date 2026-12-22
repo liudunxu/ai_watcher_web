@@ -17,7 +17,7 @@ export function generateShortId() {
 
 /**
  * 生成并保存一篇 SEO 文章（generate 路由与每日 Cron 共用）。
- * @returns {{success, keyword, articleId, metadata, review, contentLength, pagePath}}
+ * @returns {{success, keyword, articleId, metadata, review, contentLength, pagePath, images}}
  */
 export async function generateAndSaveArticle({ keyword, userContent, targetQuery, remainingMs } = {}) {
   let effectiveKeyword = keyword
@@ -32,10 +32,12 @@ export async function generateAndSaveArticle({ keyword, userContent, targetQuery
   const content = await generateSEOArticle(effectiveKeyword, userContent, { targetQuery, remainingMs })
   // 配图：按正文里的 gen:N 占位符生成插画并托管到自有 Storage；失败回落 picsum，不阻塞发布
   const articleId = generateShortId()
+  const imageStats = { generated: 0, fallback: 0, errors: [] }
   const illustrated = await applyArticleImages(content, {
     keyword: effectiveKeyword,
     title: resolveArticleTitle({ keyword: effectiveKeyword, content }),
     articleId,
+    stats: imageStats,
   })
   const { titles, content: withoutTitles } = parseTitleCandidates(illustrated)
   // 评审是可选步骤：函数剩余时间不足时跳过，优先保证文章落库（remainingMs 由 cron 传入）
@@ -90,5 +92,6 @@ export async function generateAndSaveArticle({ keyword, userContent, targetQuery
     review,
     contentLength: content.length,
     pagePath: articlePath,
+    images: imageStats,
   }
 }
