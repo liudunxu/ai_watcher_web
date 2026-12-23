@@ -87,6 +87,8 @@ assert.equal(isTruncatedArticle('# T\n\nIntro paragraph that stops mid sentence'
 assert.equal(isTruncatedArticle('# T\n\nIntro.\n\n![Two laptops side by side on a desk at sunset](gen:1'), true)
 assert.equal(isTruncatedArticle('# T\n\nIntro.\n\n## Last\n\nA full final sentence.'), false) // 漏写 titles 行但句子完整
 assert.equal(isTruncatedArticle('# T\n\nBody.\n\n| a | b |\n| - | - |\n| 1 | 2 |'), false) // 表格结尾不算没写完
+assert.equal(isTruncatedArticle('# T\n\nBody.\n\n**Key takeaways**'), false) // 粗体小标题收尾不算没写完
+assert.equal(isTruncatedArticle('# T\n\nBody.\n\nSources: https://example.com/a, https://example.com/b'), false) // 以链接结尾不算没写完
 assert.equal(isTruncatedArticle(''), true)
 assert.equal(getMinPublishWords({}), 300)
 assert.equal(getMinPublishWords({ SEO_MIN_PUBLISH_WORDS: '450' }), 450)

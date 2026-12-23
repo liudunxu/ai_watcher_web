@@ -230,7 +230,10 @@ export function isTruncatedArticle(text) {
   const last = lines[lines.length - 1]
   if (/!\[[^\]\n]*\]\([^)\n]*$/.test(last) || /!\[[^\]\n]*$/.test(last)) return true
   if (NON_PROSE_TAIL_RE.test(last)) return false
-  return !/[.!?:;)"”’\]…]$/.test(last)
+  // 句末标点、收尾的强调标记（**Key takeaways**）、以链接结尾（Sources: https://…）都算写完了
+  if (/[.!?:;)"”’\]…*_~]$/.test(last)) return false
+  if (/https?:\/\/\S+$/.test(last)) return false
+  return true
 }
 
 /**
