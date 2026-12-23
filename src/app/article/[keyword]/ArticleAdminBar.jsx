@@ -133,6 +133,8 @@ export default function ArticleAdminBar({ articleId, keyword }) {
     { key: 'hn', label: 'Hacker News（标题）', text: socialCopy.hnTitle },
   ] : []
 
+  if (!isLoggedIn) return null
+
   return (
     <div className="mt-6 flex justify-center gap-3 flex-wrap">
       {isLoggedIn && (

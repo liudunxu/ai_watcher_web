@@ -4,9 +4,9 @@ export const runtime = 'edge'
 
 export async function GET(request) {
   const { searchParams } = new URL(request.url)
-  const title = searchParams.get('title') || 'OpenClaw中文网'
-  const desc = searchParams.get('desc') || '关注2026 AI Agent发展'
-  const siteName = searchParams.get('siteName') || 'OpenClaw中文网'
+  const title = searchParams.get('title') || 'AIWatcher'
+  const desc = searchParams.get('desc') || 'AI news, tools and finance'
+  const siteName = searchParams.get('siteName') || 'AIWatcher'
 
   return new ImageResponse(
     (
@@ -73,7 +73,7 @@ export async function GET(request) {
             }}
           >
             <span style={{ fontSize: '24px', color: 'rgba(255, 255, 255, 0.7)' }}>
-              2026年最火的AI Agent
+              AI news, tools & analysis
             </span>
           </div>
         </div>

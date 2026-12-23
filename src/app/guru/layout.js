@@ -4,7 +4,7 @@ export const metadata = {
   keywords: ['superinvestor holdings','Buffett holdings','13F filings','ARK holdings','institutional holdings','US stock holdings'],
   openGraph: {
     type: 'website',
-    locale: 'zh_CN',
+    locale: 'en_US',
     url: 'https://www.zkwatcher.top/guru',
     siteName: 'AIWatcher',
     title: 'Superinvestor Holdings - Buffett & Cathie Wood',

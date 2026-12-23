@@ -16,15 +16,15 @@ const platformStyles = {
 }
 
 const platformNames = {
-  default: '直达',
+  default: 'Visit',
   amazon: 'Amazon',
-  jingdong: '京东',
-  taobao: '淘宝',
-  tmall: '天猫',
-  pinduoduo: '拼多多',
-  xianyu: '闲鱼',
-  app: 'APP',
-  web: '官网',
+  jingdong: 'JD.com',
+  taobao: 'Taobao',
+  tmall: 'Tmall',
+  pinduoduo: 'Pinduoduo',
+  xianyu: 'Xianyu',
+  app: 'App',
+  web: 'Website',
 }
 
 /**

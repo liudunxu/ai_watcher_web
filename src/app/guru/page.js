@@ -110,7 +110,7 @@ const FAMOUS_INVESTORS = [
     nameEn: 'Pony Ma',
     company: 'Tencent',
     symbol: 'TCEHY',
-    desc: 'Tencent创始人，偶尔投资美股',
+    desc: 'Tencent founder who occasionally invests in US stocks',
     color: 'from-green-500 to-emerald-600',
     emoji: '🐧',
     hasRealData: false,
@@ -213,7 +213,7 @@ export default function GuruPage() {
             📈 Superinvestor Holdings
           </h1>
           <p className="text-white/60">
-            追踪巴菲特、Cathie Wood、Duan Yongping等顶级投资人的美股持仓
+            Track the US-stock holdings of top investors like Warren Buffett, Cathie Wood and Duan Yongping
           </p>
           <p className="text-white/40 text-sm mt-2">
             Sample data for demonstration — not live holdings

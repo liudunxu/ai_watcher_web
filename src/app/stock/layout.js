@@ -4,7 +4,7 @@ export const metadata = {
   keywords: ['AI finance','AI stocks','AI stock prediction','AI investing','stock fun prediction'],
   openGraph: {
     type: 'website',
-    locale: 'zh_CN',
+    locale: 'en_US',
     url: 'https://www.zkwatcher.top/stock',
     siteName: 'AIWatcher',
     title: 'AI Finance - Fun AI Stock Prediction',

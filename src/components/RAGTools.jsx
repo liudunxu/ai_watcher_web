@@ -16,7 +16,7 @@ export function HowToSchema({ title, description, steps, totalTime }) {
     step: steps?.map((step, index) => ({
       '@type': 'HowToStep',
       position: index + 1,
-      name: step.name || `步骤${index + 1}`,
+      name: step.name || `Step ${index + 1}`,
       text: step.text,
       url: step.url,
       image: step.image
@@ -49,7 +49,7 @@ export function QAPageSchema({ questions }) {
         dateCreated: q.date,
         author: {
           '@type': 'Person',
-          name: q.author || 'AI观察'
+          name: q.author || 'AIWatcher'
         }
       },
       ...(q.answers && { suggestedAnswer: q.answers.map(a => ({
@@ -57,7 +57,7 @@ export function QAPageSchema({ questions }) {
         text: a.text,
         author: {
           '@type': 'Person',
-          name: a.author || 'AI观察'
+          name: a.author || 'AIWatcher'
         }
       }))})
     }))
@@ -152,7 +152,7 @@ export function FortuneTellingSchema({ name, description, url, provider }) {
     },
     provider: {
       '@type': 'Organization',
-      name: provider || 'AI观察'
+      name: provider || 'AIWatcher'
     }
   }
 
@@ -181,13 +181,13 @@ export function PageContentSummary({ title, description, features, category }) {
         {
           '@type': 'ListItem',
           position: 1,
-          name: '首页',
+          name: 'Home',
           item: 'https://www.zkwatcher.top'
         },
         {
           '@type': 'ListItem',
           position: 2,
-          name: category || '工具',
+          name: category || 'Tools',
           item: 'https://www.zkwatcher.top/nav'
         },
         {
@@ -201,7 +201,7 @@ export function PageContentSummary({ title, description, features, category }) {
       about: {
         '@type': 'Thing',
         name: title,
-        description: features.join('、')
+        description: features.join(', ')
       }
     })
   }

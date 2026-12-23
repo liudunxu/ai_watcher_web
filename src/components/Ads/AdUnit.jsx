@@ -63,7 +63,7 @@ export default function AdUnit({ placement = 'banner', className = '' }) {
 
   return (
     <div className={`my-4 ${className}`} style={{ minHeight: format.minHeight }}>
-      <span className="block text-center text-[10px] leading-none text-gray-400 mb-1">广告</span>
+      <span className="block text-center text-[10px] leading-none text-gray-400 mb-1">{locale === 'zh' ? '广告' : 'Ad'}</span>
       {useBaidu ? (
         <div ref={containerRef} />
       ) : (

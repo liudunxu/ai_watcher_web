@@ -47,7 +47,7 @@ export default async function ArticlePage({ params }) {
           <div className="bg-white rounded-lg p-8 text-center shadow-sm">
             <h1 className="text-2xl font-bold text-[#333] mb-4">Article not found</h1>
             <p className="text-[#999] mb-6">This article doesn’t exist or hasn’t been generated yet</p>
-            <Link href="/seo" className="text-[#576b95] hover:underline">Back to SEO admin →</Link>
+            <Link href="/" className="text-[#576b95] hover:underline">← Back to home</Link>
           </div>
         </article>
       </div>

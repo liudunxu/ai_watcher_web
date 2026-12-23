@@ -34,14 +34,12 @@ export const metadata = {
   alternates: {
     canonical: 'https://www.zkwatcher.top/llm-leaderboard',
     languages: {
-      'zh-CN': 'https://www.zkwatcher.top/llm-leaderboard',
-      'zh-TW': 'https://www.zkwatcher.top/llm-leaderboard',
       'en-US': 'https://www.zkwatcher.top/llm-leaderboard',
     },
   },
   openGraph: {
     type: 'website',
-    locale: 'zh_CN',
+    locale: 'en_US',
     url: 'https://www.zkwatcher.top/llm-leaderboard',
     siteName: 'AIWatcher',
     title: 'LLM Coding Leaderboard 2026 - AI Coding Model Comparison',
@@ -603,7 +601,7 @@ export default function LLMLeaderboardPage() {
 
           {/* ChineseModel */}
           <h3 className="text-lg font-bold text-red-400 mb-4 flex items-center gap-2">
-            <span>🇨🇳</span> ChineseModel
+            <span>🇨🇳</span> Chinese Models
           </h3>
           <div className="space-y-4 mb-8">
             {domesticModels.map((model) => (
@@ -636,7 +634,7 @@ export default function LLMLeaderboardPage() {
 
           {/* 国际Model */}
           <h3 className="text-lg font-bold text-blue-400 mb-4 flex items-center gap-2">
-            <span>🌍</span> 国际Model
+            <span>🌍</span> International Models
           </h3>
           <div className="space-y-4">
             {internationalModels.map((model) => (
@@ -679,12 +677,12 @@ export default function LLMLeaderboardPage() {
 
         {/* 选购建议 */}
         <div className="bg-gradient-to-r from-blue-600/20 to-purple-600/20 rounded-2xl p-6 mb-8 border border-blue-500/20">
-          <h2 className="text-xl font-bold text-white mb-4">💡 如何选择编程Model？</h2>
+          <h2 className="text-xl font-bold text-white mb-4">💡 How to Choose a Coding Model</h2>
           <div className="grid md:grid-cols-3 gap-4">
             <div className="bg-white/5 rounded-xl p-4">
               <h3 className="text-white font-semibold mb-2">🤑 Budget first</h3>
               <p className="text-white/60 text-sm">
-                ChineseModel如 MiniMax M2.5 ($0.12/$1)、GLM-4.7 ($0.39/$1.75) 性价比最高，适合个人开发者和创业团队。
+                Chinese models like MiniMax M2.5 ($0.12/$1M tokens) and GLM-4.7 ($0.39/$1.75) offer the best value, ideal for individual developers and startup teams.
               </p>
             </div>
             <div className="bg-white/5 rounded-xl p-4">
@@ -694,9 +692,9 @@ export default function LLMLeaderboardPage() {
               </p>
             </div>
             <div className="bg-white/5 rounded-xl p-4">
-              <h3 className="text-white font-semibold mb-2">🇨🇳 Chinese偏好</h3>
+              <h3 className="text-white font-semibold mb-2">🇨🇳 Chinese-language preference</h3>
               <p className="text-white/60 text-sm">
-                智谱GLM、阿里Qwen、Moonshot AIKimi 对中文语境理解更好，代码注释和文档生成更符合国内习惯。
+                Zhipu GLM, Alibaba Qwen and Moonshot Kimi understand Chinese context better, with code comments and documentation that feel more natural for Chinese users.
               </p>
             </div>
           </div>
