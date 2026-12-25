@@ -7,7 +7,6 @@ import { getOffer } from '../../../lib/offers'
 import { AdBanner } from '../../../components/Ads'
 import SubscribeForm from '../../../components/SubscribeForm'
 import AffiliateLink from '../../../components/AffiliateLink'
-import ArticleAdminBar from './ArticleAdminBar'
 
 // ISR：正文服务端渲染，爬虫可直接读到内容（此前是 'use client' + useEffect，正文对爬虫为空）
 export const revalidate = 3600
@@ -151,7 +150,6 @@ export default async function ArticlePage({ params }) {
           </div>
         </nav>
 
-        <ArticleAdminBar articleId={articleId} keyword={article.keyword} />
       </article>
     </div>
   )

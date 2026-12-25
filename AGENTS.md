@@ -70,7 +70,7 @@ src/
 - 商业意图词（`commercialKind`：vs / pricing / review / list）走专用模板：vs 对比表、pricing 价格表、**review 单品评测模板**（优缺点+适合谁+结论，不再套 4–6 选项清单）、list 清单；额外检索官网一手来源（`keyword official`），**禁止编造价格/套餐/数字**。返佣位走 `offer` 标记。
 - 决策评审与发布管线：`seo/review.js` 评审标题、无来源具体数据风险、商业意图与返佣位（Decisions 失败/额度不足走 MiniMax/DeepSeek 兜底评审，不阻塞）。**`inventedRisk >= 0.8`（`pipeline.js` `MAX_INVENTED_RISK`）直接拦截发布（code `invented-claims`）**。配图前先完成评审与发布级校验以省生图额度；**同一 `keyword` 重生成复用原 `article_id`/`page_path`**，避免换 URL 产生 404。发布即推 IndexNow + sitemap + SSR。
 - 配图：按正文 `![alt](gen:N)` 占位符生成插画并上传 Supabase Storage 公开 bucket `article-images`（先执行 `scripts/article-images-bucket.sql`，上传需 `SUPABASE_SERVICE_ROLE_KEY`）。生图源顺序：Cloudflare Workers AI（`CF_ACCOUNT_ID`/`CF_API_TOKEN`，每日 1 万 Neurons 免费）→ MiniMax `image-01`（复用 `MINIMAX_API_KEY`，HTTP 200 但 `base_resp` 非 0 也算失败）→ picsum。MiniMax 返回的 CDN 图先下载再托管，**不热链外部图片**（模型写出的 Unsplash/Pexels 链接一律替换）。每个图位的去向与失败原因写进 cron 摘要 `images`（`generated` / `fallback` / `errors`，如 `minimax: Bucket not found` 或 `picsum: 未配置生图凭证`），全回落 picsum 时不用翻 Vercel 日志就能定位。
-- 社媒文案（X/Reddit/HN）在 `/seo` 后台按需生成 + 一键复制，**人工发布，不自动发帖**（防封号）。
+- 社媒文案（X/Reddit/HN）只在 `/seo` 后台按需生成 + 一键复制，**人工发布，不自动发帖**（防封号）。公开文章页**禁止挂载**中文管理工具条（重新生成/社媒文案/公众号同步等），管理操作统一走受鉴权保护的后台。
 - 可观测性：`/api/health` 的 `lastCronSummary`（`dailyTotal` / `skipped` 原因 / `pendingTotal` 原始余量 / `pendingUsable` 可用常青余量 / `addedKeywords` Autocomplete 补词数 / `qualityRejected` 评审拦截数 / 模型表现），巡检不用翻 Vercel 日志。
 
 ## 页面收录与 SEO 防线（改页面必守）
