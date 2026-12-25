@@ -1,5 +1,6 @@
 import { AdBanner } from '../../../components/Ads'
 export const metadata = {
+  alternates: { canonical: 'https://www.zkwatcher.top/news/openclaw' },
   title: 'Tencent QClaw AI Agent: Beta Launch - Control Your PC with One WeChat Message',
   description: 'Tencent launches QClaw, a local AI assistant built on OpenClaw. Send one message on WeChat and your computer gets to work automatically — one of the most exciting AI tools of 2026.',
   keywords: ['QClaw', 'Tencent AI', 'OpenClaw', 'WeChat AI assistant', 'remote PC control', 'AI agent', '2026 tech'],

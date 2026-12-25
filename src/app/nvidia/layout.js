@@ -1,4 +1,5 @@
 export const metadata = {
+  alternates: { canonical: 'https://www.zkwatcher.top/nvidia' },
   title: 'Jensen Huang GTC 2026 Keynote Recap - Nvidia AI News',
   description: 'Key takeaways from Nvidia CEO Jensen Huang\'s GTC 2026 keynote: the inference era, token factories, the Vera Rubin platform, Blackwell orders, the agent revolution, and more.',
   keywords: ['Jensen Huang', 'GTC 2026', 'Nvidia', 'AI', 'Vera Rubin', 'Blackwell', 'keynote recap'],

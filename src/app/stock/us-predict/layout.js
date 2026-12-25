@@ -11,6 +11,7 @@ export const metadata = {
   alternates: {
     canonical: 'https://www.zkwatcher.top/stock/us-predict',
   },
+  robots: { index: false, follow: true },
 }
 
 export default function Layout({ children }) {

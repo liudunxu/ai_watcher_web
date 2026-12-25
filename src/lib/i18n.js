@@ -194,7 +194,6 @@ export function getMetadata(locale = 'en') {
     openGraph: {
       type: 'website',
       locale: isZh ? 'zh_CN' : 'en_US',
-      url: 'https://www.zkwatcher.top',
       siteName: name,
       title,
       description: desc,
@@ -206,15 +205,7 @@ export function getMetadata(locale = 'en') {
       description: desc,
       images: [`/api/og-image?title=${name}&desc=${desc}`],
     },
-    robots: {
-      index: true,
-      follow: true,
-      googleBot: ['index', 'follow', 'max-video-preview: -1', 'max-image-preview: large', 'max-snippet: -1'],
-      baiduspider: ['index', 'follow'],
-    },
-    alternates: {
-      canonical: 'https://www.zkwatcher.top',
-      languages: { 'zh-CN': 'https://www.zkwatcher.top', 'en-US': 'https://www.zkwatcher.top' },
-    },
+    // 不在根 metadata 写死 canonical / hreflang / robots：
+    // 写死 canonical 会让未单独声明 alternates 的页面全部被当成首页副本；根级 robots 会与 404/noindex 页输出冲突标签。
   }
 }

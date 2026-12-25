@@ -89,7 +89,7 @@ export function parseReviewAnswers(answers, { titles = [] } = {}) {
   return Object.keys(result).length ? result : null
 }
 
-async function reviewWithDecisions({ keyword, content, titles = [], userContent = '' }, {
+async function reviewWithDecisions({ keyword, content, titles = [], userContent = '', research = '' }, {
   env = process.env,
   fetchImpl = fetch,
   model = env.DECISION_REVIEW_MODEL || DEFAULT_REVIEW_MODEL,
@@ -105,7 +105,7 @@ async function reviewWithDecisions({ keyword, content, titles = [], userContent 
       model,
       state: JSON.stringify({
         keyword,
-        sourceMaterial: String(userContent || '').slice(0, 3000) || null,
+        sourceMaterial: [userContent, research && `Web research snippets:\n${research}`].filter(Boolean).join('\n\n').slice(0, 6000) || null,
         article: body.slice(0, STATE_MAX),
       }),
       questions: buildReviewQuestions({ titles: candidates, keyword }),
@@ -126,19 +126,20 @@ const clamp01 = value => Math.min(Math.max(Number(value) || 0, 0), 1)
  * DeepSeek 兜底评审：Decisions 免费额度不足/失败时，不再整篇跳过。
  * 一次普通对话调用，要求严格 JSON，字段与 parseReviewAnswers 的输出对齐。
  */
-async function reviewWithFallback({ keyword, content, titles = [], userContent = '' }, { env = process.env } = {}) {
+async function reviewWithFallback({ keyword, content, titles = [], userContent = '', research = '' }, { env = process.env } = {}) {
   if (!env.DEEPSEEK_API_KEY && !env.MINIMAX_API_KEY) return null
   const parsed = parseTitleCandidates(content)
   const body = parsed.content
   const candidates = [...new Set([firstH1Title(body), ...titles, ...parsed.titles].filter(Boolean))].slice(0, 4)
+  const sourceMaterial = [userContent, research && `Web research snippets:\n${research}`].filter(Boolean).join('\n\n').slice(0, 6000)
   const prompt = `You are a strict editor reviewing an SEO article before publication.
 
 Target keyword: ${keyword}
 Candidate titles (pick the one that would earn the most clicks from someone searching that keyword):
 ${candidates.map((title, index) => `${index + 1}) ${title}`).join('\n') || '(only the H1 in the article)'}
 
-Source material supplied to the writer (may be empty):
-${String(userContent || '').slice(0, 3000) || '(none)'}
+Source material and web research supplied to the writer (may be empty):
+${sourceMaterial || '(none)'}
 
 Article:
 ${body.slice(0, STATE_MAX)}

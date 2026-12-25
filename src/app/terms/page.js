@@ -1,5 +1,5 @@
 export const metadata = {
-  title: 'Terms of Service - AIWatcher',
+  title: 'Terms of Service',
   description: 'AIWatcher Terms of Service. Please read and agree to these terms before using the service.',
 }
 

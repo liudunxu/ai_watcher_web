@@ -1,5 +1,6 @@
 import Link from 'next/link'
-import { getArticleById, renderArticleHtml, firstImage } from '../../../lib/article'
+import { notFound } from 'next/navigation'
+import { getArticleById, getRelatedArticles, renderArticleHtml, firstImage } from '../../../lib/article'
 import { ensureLeadingH1 } from '../../../lib/articleTitle'
 import { relatedDirectories } from '../../../lib/articleLinks'
 import { getOffer } from '../../../lib/offers'
@@ -40,25 +41,15 @@ export default async function ArticlePage({ params }) {
   const articleId = params?.keyword || ''
   const article = await getArticleById(articleId)
 
-  if (!article || !article.content) {
-    return (
-      <div className="min-h-screen bg-[#f5f5f5] py-12 px-4">
-        <article className="max-w-[680px] mx-auto">
-          <div className="bg-white rounded-lg p-8 text-center shadow-sm">
-            <h1 className="text-2xl font-bold text-[#333] mb-4">Article not found</h1>
-            <p className="text-[#999] mb-6">This article doesn’t exist or hasn’t been generated yet</p>
-            <Link href="/" className="text-[#576b95] hover:underline">← Back to home</Link>
-          </div>
-        </article>
-      </div>
-    )
-  }
+  // 不存在必须是真正的 HTTP 404：返回 200 + "Article not found" 会被 Google 判为 Soft 404，损害整站质量信号。
+  if (!article || !article.content) notFound()
 
   // 正文保证有且只有一个规范 H1：老文章缺 H1、或 H1 退化成裸关键词时按解析后的标题补/换
   const html = renderArticleHtml(ensureLeadingH1(article.content, article.title, article.keyword))
   // 兜底：万一正文仍无 H1（标题为空等极端情况），用 JSX 再补一个
   const hasH1 = /<h1[\s>]/i.test(html)
   const related = relatedDirectories(article.keyword)
+  const relatedArticles = await getRelatedArticles(article.keyword, article.article_id || articleId, 4)
   const offerId = /<!--\s*offer:\s*([a-z-]+)\s*-->/.exec(article.content || '')?.[1]
   const offer = getOffer(offerId)
   // Article 结构化数据：让文章页有资格出富媒体搜索结果（此前只有 canonical/OG/Twitter）
@@ -106,12 +97,28 @@ export default async function ArticlePage({ params }) {
             />
           </div>
           <div className="px-6 py-4 border-t border-[#eee]">
-            <div className="flex justify-between items-center text-xs text-[#999]">
-              <span>AIWatcher · Original article</span>
+            <div className="flex flex-wrap justify-between items-center gap-2 text-xs text-[#777]">
+              <span>AIWatcher · Original guide</span>
               <span>{dateText}</span>
+              <Link href="/articles" className="text-[#576b95] hover:underline">Browse all AI guides →</Link>
             </div>
           </div>
         </div>
+
+        {relatedArticles.length > 0 && (
+          <section className="mt-6 bg-white rounded-lg shadow-sm p-5">
+            <h2 className="text-base font-bold text-[#333] mb-3">Related AI guides</h2>
+            <ul className="space-y-2.5">
+              {relatedArticles.map((item) => (
+                <li key={item.article_id}>
+                  <Link href={item.page_path || `/article/${item.article_id}`} className="text-[15px] text-[#576b95] hover:underline leading-snug block">
+                    {item.title}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         <section className="mt-6 bg-white rounded-lg shadow-sm p-5">
           <h2 className="text-sm font-bold text-[#333] mb-1">Get new AI guides by email</h2>

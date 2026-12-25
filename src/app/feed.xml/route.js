@@ -1,50 +1,35 @@
-import { supabase } from '../../lib/supabase'
+import { getIndexableArticles } from '../../lib/article'
 
 export const dynamic = 'force-dynamic'
+
+const escapeXml = value => String(value || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+const cdata = value => String(value || '').replace(/\]\]>/g, ']]]]><![CDATA[>')
 
 export async function GET() {
   const baseUrl = 'https://www.zkwatcher.top'
 
   const staticItems = [
     { title: 'AI Tools Directory', url: '/ai', desc: 'Curated AI tools and guides' },
+    { title: 'Latest AI Guides', url: '/articles', desc: 'Archive of all published plain-English AI guides' },
     { title: 'AI Prompt Generator', url: '/prompt-generator', desc: 'Generate high-quality prompts in one click' },
     { title: 'AI Model Comparison', url: '/ai-compare', desc: 'ChatGPT vs Claude vs DeepSeek vs Gemini' },
     { title: 'AI Art Prompt Library', url: '/draw-prompts', desc: 'Midjourney & Stable Diffusion prompts' },
     { title: 'LLM Coding Leaderboard', url: '/llm-leaderboard', desc: 'AI coding capability rankings' },
-    { title: 'AI Replacement Index Quiz', url: '/ai-quiz', desc: 'Will AI replace your job?' },
-    { title: 'Turing Test Challenge', url: '/turing-test', desc: 'Can you tell AI from human?' },
-    { title: 'AI Tic-Tac-Toe', url: '/ai-tictactoe', desc: 'Beat the unbeatable AI' },
-    { title: 'Daily AI Decision Puzzle', url: '/ai-decision', desc: 'Compare AI decision-model choices and confidence' },
-    { title: 'AI Weekly Report Generator', url: '/weekly-report', desc: 'Generate a work report in one click' },
     { title: 'GitHub Trending', url: '/github-rank', desc: 'Trending open-source AI projects' },
   ]
 
   let articleItems = []
   try {
-    const { data: articles } = await supabase
-      .from('seo_articles')
-      .select('article_id, keyword, title, description, generated_at, page_path')
-      .order('generated_at', { ascending: false })
-      .limit(50)
-
-    if (articles && articles.length > 0) {
-      articleItems = articles
-        .filter(a => a.page_path || a.article_id)
-        .map(a => ({
-          title: a.title || a.keyword,
-          url: a.page_path || `/article/${a.article_id}`,
-          desc: a.description || `A plain-English guide to ${a.keyword}`,
-          pubDate: a.generated_at ? new Date(a.generated_at).toUTCString() : new Date().toUTCString(),
-        }))
-    }
+    const articles = await getIndexableArticles(50)
+    articleItems = articles.map(a => ({
+      title: a.title || a.keyword,
+      url: a.page_path || `/article/${a.article_id}`,
+      desc: a.description || `A plain-English guide to ${a.keyword}`,
+      pubDate: a.generated_at ? new Date(a.generated_at).toUTCString() : null,
+    }))
   } catch (e) {
-    // ignore
+    console.error('RSS: 获取文章失败', e?.message)
   }
-
-  const allItems = [
-    ...staticItems.map(item => ({ ...item, pubDate: new Date().toUTCString() })),
-    ...articleItems,
-  ]
 
   const rss = `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
@@ -53,18 +38,17 @@ export async function GET() {
     <link>${baseUrl}</link>
     <description>AIWatcher - AI news, tools, prompts, finance and interactive experiences.</description>
     <language>en-US</language>
-    <lastBuildDate>${new Date().toUTCString()}</lastBuildDate>
     <atom:link href="${baseUrl}/feed.xml" rel="self" type="application/rss+xml" />
     <copyright>Copyright ${new Date().getFullYear()} AIWatcher</copyright>
     <managingEditor>contact@zkwatcher.top (AIWatcher)</managingEditor>
     <webMaster>contact@zkwatcher.top (AIWatcher)</webMaster>
-    ${allItems.map(item => `
+    ${[...staticItems, ...articleItems].map(item => `
     <item>
-      <title><![CDATA[${item.title}]]></title>
-      <link>${baseUrl}${item.url}</link>
-      <description><![CDATA[${item.desc}]]></description>
-      <pubDate>${item.pubDate}</pubDate>
-      <guid>${baseUrl}${item.url}</guid>
+      <title><![CDATA[${cdata(item.title)}]]></title>
+      <link>${escapeXml(`${baseUrl}${item.url}`)}</link>
+      <description><![CDATA[${cdata(item.desc)}]]></description>
+      ${item.pubDate ? `<pubDate>${item.pubDate}</pubDate>` : ''}
+      <guid isPermaLink="true">${escapeXml(`${baseUrl}${item.url}`)}</guid>
     </item>`).join('')}
   </channel>
 </rss>`

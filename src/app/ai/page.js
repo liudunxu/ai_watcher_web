@@ -1,4 +1,5 @@
 export const metadata = {
+  alternates: { canonical: 'https://www.zkwatcher.top/ai' },
   title: 'AI Tools Directory - Best AI Models & Tools in 2026',
   description: 'A directory of leading AI tools and large language models, with guides and alternatives for DeepSeek, Claude, ChatGPT, Perplexity, Coze, and more.',
   keywords: ['AI tools directory', 'AI tools', 'large language models', 'ChatGPT', 'Claude guide', 'DeepSeek', 'AI tool recommendations'],

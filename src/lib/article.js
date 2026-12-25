@@ -1,5 +1,6 @@
 import { supabase } from './supabase.js'
 import { resolveArticleTitle } from './articleTitle.js'
+import { isIndexableArticle } from './articleQuality.js'
 import { marked } from 'marked'
 import sanitizeHtml from 'sanitize-html'
 
@@ -14,7 +15,9 @@ export async function getArticleById(articleId) {
     .eq('article_id', articleId)
     .single()
   if (error && error.code !== 'PGRST116') {
+    // DB 暂时故障时抛错让 Next 返回 500（爬虫稍后重试），不能伪装成 404 导致已收录文章被去索引
     console.error('读取文章失败:', error.message)
+    throw new Error(`读取文章失败: ${error.message}`)
   }
   if (!data) return null
   // 存量文章 title 可能是裸关键词（模型漏写 H1 时的退化值）：统一解析后再交给页面
@@ -26,7 +29,7 @@ export async function getArticleById(articleId) {
  * 文章此前只出现在 sitemap/RSS 里，公开页面没有任何内链；这里给首页提供数据。
  * 失败返回空数组，不阻塞页面。
  */
-export async function getLatestArticles(limit = 6) {
+async function fetchCleanArticles(limit) {
   try {
     const { data, error } = await supabase
       .from('seo_articles')
@@ -34,17 +37,41 @@ export async function getLatestArticles(limit = 6) {
       .order('generated_at', { ascending: false })
       .limit(limit)
     if (error) {
-      console.error('读取最新文章失败:', error.message)
+      console.error('读取文章列表失败:', error.message)
       return []
     }
     return (data || [])
-      .filter((a) => a.page_path || a.article_id)
-      // 标题同样走解析（要读正文里的 H1）；content 只用于解析，不往下传
+      .filter((a) => (a.page_path || a.article_id) && isIndexableArticle(a))
       .map(({ content, ...rest }) => ({ ...rest, title: resolveArticleTitle({ ...rest, content }) }))
   } catch (e) {
-    console.error('读取最新文章异常:', e?.message)
+    console.error('读取文章列表异常:', e?.message)
     return []
   }
+}
+
+export async function getLatestArticles(limit = 6) {
+  return fetchCleanArticles(limit)
+}
+
+/** 收录级文章全集（/articles 归档、sitemap、RSS 共用）：剔除薄碎片/坏图残留/伪引用，避免给爬虫喂差页。 */
+export async function getIndexableArticles(limit = 500) {
+  return fetchCleanArticles(limit)
+}
+
+/** 文章页「Related guides」内链：优先共享关键词实体的文章，不足用最新文章补齐。 */
+export async function getRelatedArticles(keyword, excludeArticleId, limit = 4) {
+  const pool = await fetchCleanArticles(100)
+  const terms = new Set(String(keyword || '').toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length >= 4))
+  const scored = pool
+    .filter(a => a.article_id !== excludeArticleId)
+    .map(a => {
+      const words = new Set(`${a.keyword || ''} ${a.title || ''}`.toLowerCase().split(/[^a-z0-9]+/))
+      let score = 0
+      for (const t of terms) if (words.has(t)) score++
+      return { article: a, score }
+    })
+    .sort((a, b) => b.score - a.score)
+  return scored.slice(0, limit).map(s => s.article)
 }
 
 /**
@@ -86,7 +113,8 @@ function decorateGeneratedImages(html) {
 /** Markdown -> 带样式的 HTML（与服务端渲染共用） */
 export function renderArticleHtml(md) {
   if (!md) return ''
-  let html = marked.parse(md)
+  const cleanMd = String(md).replace(/!\[[^\]\n]*\]\(\s*gen:[^\n]*/gi, '')
+  let html = marked.parse(cleanMd)
   html = html.replace(/<img([^>]*)>/gi, (match, attrs) => {
     if (attrs.includes('class=')) return match
     return `<img class="rounded-xl w-full max-w-2xl mx-auto my-8 shadow-lg" loading="lazy"${attrs}>`

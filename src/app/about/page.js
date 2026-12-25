@@ -1,4 +1,5 @@
 export const metadata = {
+  alternates: { canonical: 'https://www.zkwatcher.top/about' },
   title: 'About AIWatcher',
   description: 'Learn about AIWatcher — your daily source for AI news, tools, and hands-on guides.',
 }

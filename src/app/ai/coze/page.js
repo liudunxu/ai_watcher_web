@@ -1,4 +1,5 @@
 export const metadata = {
+  alternates: { canonical: 'https://www.zkwatcher.top/ai/coze' },
   title: 'Coze Guide - Build AI Agents Without Code',
   description: 'Learn how to use Coze to build AI agents: workflow setup, plugins, and publishing. The AI agent platform from ByteDance.',
   keywords: ['Coze', 'AI agent', 'Coze tutorial', 'ByteDance', 'AI agent builder', 'workflow'],

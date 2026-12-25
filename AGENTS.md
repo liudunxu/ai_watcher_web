@@ -25,7 +25,7 @@ src/
 │   ├── nvidia/ alibaba/ harness/ claude-code-leak/ news/openclaw/ github-rank/  # AI 资讯
 │   ├── chinese-ai/ free-ai-tools/ ai-art-tools/ ai-coding-tools/ ai-assistants/
 │   │   ai-voice-tools/ ai-video-tools/ ai-productivity-tools/ ai-search-tools/  # 9 个 SEO 目录页
-│   ├── article/[keyword]/ # SEO 文章（SSR）
+│   ├── article/[keyword]/ # SEO 文章（SSR，isIndexableArticle 决定 noindex）· articles/ # 全部可收录文章分页归档
 │   ├── seo/               # 文章管理后台（noindex，含社媒文案按需生成）
 │   ├── about/ contact/ features/ privacy/ terms/ share/  # 静态页
 │   ├── feed.xml/ sitemap.js robots.txt       # RSS / SEO
@@ -61,18 +61,24 @@ src/
 
 ## 内容引擎（/api/seo/cron）
 - 每日 07:00 主跑 + 08:00 / 10:00 / 14:00 补位，合计**每日 3 篇**（`SEO_DAILY_COUNT` 可调），其中热点文章最多 1 篇（`SEO_NEWS_PER_DAY` 可调，0 = 关闭热点）；补位按「当日已发布」扣减目标，Redis 并发锁防撞车，自适应时间预算（不超 300s 函数上限）。
-- 免费选题源：Google News RSS（按 AI 实体查英文新闻 = 英文搜索侧信号）+ 中文 AI 媒体（IT之家/36氪/财联社电报）+ Hacker News / arXiv / GDELT / GitHub，均无需新 Key；单源失败自动跳过，**按来源轮转取题**（量大的一方不会挤掉其他来源）；论文摘要/仓库描述仅作原创写作参考。Tavily Basic 复用 `TAVILY_API_KEY` 为文章补实时来源（每次 1 credit，免费 1000/月）；`/github-rank` 用 GitHub Search API 小时级刷新，`GITHUB_TOKEN` 可选。
+- 免费选题源（全部免新 Key，单源失败自动跳过）：**Google Trends US 热搜 RSS**（真实搜索词，仅标题/关联新闻命中 AI 才保留，命中后优先首槽）+ **Google News RSS**（8 组实体/高意图英文查询）+ **Google Autocomplete 联想词**（对比/价格/替代/教程种子按小时轮转，常青池 <40 词时自动补 `AI搜索意图` 词，过滤 no-filter/破解/login/reddit/低 CPC 地区词）+ Hacker News（front_page + 48h 内 ≥30 分高热度 AI 故事）+ **Hugging Face 7 日热度模型**（去 GGUF/去审查重复版，关键词取模型名）+ **Product Hunt AI 新品** + GitHub + GDELT（标题过 AI 过滤）。中文媒体热榜（newsnow/36氪/财联社）与纯最新 arXiv 论文已退出默认热点池（中文整句标题曾原样进词库、论文标题搜索量极低）。按来源轮转取题，Google Trends 优先。Tavily Basic 复用 `TAVILY_API_KEY` 补实时来源（每次 1 credit，免费 1000/月；`keyword===targetQuery` 只搜一次）；`/github-rank` 用 GitHub Search API，`GITHUB_TOKEN` 可选。
 - OpenRouter **动态选取当前可用免费模型，勿写死模型名**（免费模型会轮换下线）；按历史与本次成功次数及 H1/篇幅/结构质量分排序，成功且质量高的优先；单次调用 30s 预算内尽量多试，同一次运行里刚失败过的模型不重复试。免费模型全失败后走付费 failover：MiniMax Token Plan（`MINIMAX_API_KEY`，用其托管的 `DeepSeek-Flash`）→ DeepSeek 官方平台（`DEEPSEEK_API_KEY`，`deepseek-flash` = DeepSeek-V4.1-Flash），均为 OpenAI 兼容接口，未配置自动跳过；摘要里以 `提供方/模型` 计数。cron 会把函数剩余时间传给生成器：时间不够时免费尝试预算收敛到 0、评审跳过，避免被平台强杀。
 - API 持久化：`seo/telemetry.js` 用 Redis 保存模型评分快照（7 天 TTL）和账号冷却（按错误类型自动过期）；Supabase `api_call_logs` 保存脱敏调用记录，调度读取近 7 天历史。存储失败自动降级，不存密钥、提示词或正文；首次启用执行 `scripts/api-call-logs.sql` 并配置 `SUPABASE_SERVICE_ROLE_KEY`，未配置时仅 Redis 生效。
 - 多 Key：`OPENROUTER_API_KEY` 保留主 Key，可选 `OPENROUTER_API_KEYS` 配置额外已有 Key（逗号/空白分隔）；401/402、预算 403、OpenRouter 平台 429 自动换 Key并记录冷却，模型自身错误换模型；健康摘要 `accounts` 只暴露账号序号。
-- 搜索型选题：新闻类选题先抽「读者会搜的实体词」（`lib/seo/intent.js`，如 GPT-5.2 / Claude 4.5 Sonnet）作为写作焦点，并按该词加一次 Tavily 意图检索（3 条短摘要，1 credit），提示词点明「读者搜的是什么」；抽不出实体就退回「标题即话题」，整句英文标题不再要求重复 5-8 次。热点每日上限按「当日已发布热点数」扣减（`lib/seo/mix.js`），配额用完不再抓热点。
-- 质量：首行 H1 标题 + 正文 600–900 词；低于 500 词视为偏短，自动换模型重试。**截断（`finish_reason=length`、图片占位符没闭合、结尾不是完整句子）或低于 300 词（`SEO_MIN_PUBLISH_WORDS` 可调）的输出一律不发布**：不进「取最长」兜底，关键词留 pending 由下一档 cron 重试；摘要里看 `thinContent` 与 `models.truncated`。
-- 商业意图词（`commercialKind`：vs / pricing / alternatives / best-for / review）走专用模板：对比表、价格表或清单，并额外检索官网一手来源（`keyword official`），**禁止编造价格/套餐/数字**，没有来源就写 undisclosed；返佣位仍走 `offer` 标记，链接填进 `lib/offers.js` 即生效。
-- 决策评审：`seo/review.js` 每篇调用一次 OpenRouter Decisions API，同时评审候选标题、无来源具体数据的风险、商业意图与返佣位；选中的标题写回 H1，返佣位写入 `offer` 标记，其余进入 cron 摘要。`DECISION_REVIEW_MODEL` / `DECISION_QUOTA_RESERVE` 可调；失败或剩余额度不足时改用 DeepSeek 兜底评审（严格 JSON，同字段），仍不阻塞发布。
-- 发布即推 IndexNow（Bing/Yandex）+ sitemap + SSR。
+- 搜索型选题与上下文还原：`lib/seo/topics.js` 保证入 `seo_keywords` 的 `keyword` 绝不为中文或垃圾词——真实趋势/模型/产品用真实英文搜索短语（此时 `targetQuery` 同它），英文新闻用通顺干净英文标题作 `keyword`、抽出的实体/版本词作 `targetQuery`（抽不出留空走整句话题模板，严禁删虚词拼病句）；中文标题抽不出带版本号实体直接丢弃。原始标题/来源/摘要通过 `lib/seo/context.js` 存 Redis `seo:kwctx:*`（14 天 TTL，免改表）；存量 `AI热点` pending 只有带上下文且未超 7 天才进热点队列，普通 pending 非英文/坏词直接跳过（摘要 `pendingUsable` 看真实可用余量）。热点严格按「当日已发布热点 + 本次热点」受 `SEO_NEWS_PER_DAY` 配额截断，不再从普通 pending 通道绕过。提示词关键词密度上限为 2–4 次（严禁 5–8 次堆砌）。Tavily 意图检索沿用 `TAVILY_API_KEY`。
+- 质量：首行 H1 标题 + 正文 600–900 词；低于 500 词视为偏短换模型重试。**截断（含正文任意位置没闭合的图片占位符）、低于 450 词（`SEO_MIN_PUBLISH_WORDS` 默认 450）、非英文正文（CJK>20）、带无链接 `[1]` 伪引用一律不发布**，关键词留 pending 重试；`thinContent` / `qualityRejected` 进摘要。生成前从 Tavily 拿到的检索摘要也传给评审作依据。
+- 商业意图词（`commercialKind`：vs / pricing / review / list）走专用模板：vs 对比表、pricing 价格表、**review 单品评测模板**（优缺点+适合谁+结论，不再套 4–6 选项清单）、list 清单；额外检索官网一手来源（`keyword official`），**禁止编造价格/套餐/数字**。返佣位走 `offer` 标记。
+- 决策评审与发布管线：`seo/review.js` 评审标题、无来源具体数据风险、商业意图与返佣位（Decisions 失败/额度不足走 MiniMax/DeepSeek 兜底评审，不阻塞）。**`inventedRisk >= 0.8`（`pipeline.js` `MAX_INVENTED_RISK`）直接拦截发布（code `invented-claims`）**。配图前先完成评审与发布级校验以省生图额度；**同一 `keyword` 重生成复用原 `article_id`/`page_path`**，避免换 URL 产生 404。发布即推 IndexNow + sitemap + SSR。
 - 配图：按正文 `![alt](gen:N)` 占位符生成插画并上传 Supabase Storage 公开 bucket `article-images`（先执行 `scripts/article-images-bucket.sql`，上传需 `SUPABASE_SERVICE_ROLE_KEY`）。生图源顺序：Cloudflare Workers AI（`CF_ACCOUNT_ID`/`CF_API_TOKEN`，每日 1 万 Neurons 免费）→ MiniMax `image-01`（复用 `MINIMAX_API_KEY`，HTTP 200 但 `base_resp` 非 0 也算失败）→ picsum。MiniMax 返回的 CDN 图先下载再托管，**不热链外部图片**（模型写出的 Unsplash/Pexels 链接一律替换）。每个图位的去向与失败原因写进 cron 摘要 `images`（`generated` / `fallback` / `errors`，如 `minimax: Bucket not found` 或 `picsum: 未配置生图凭证`），全回落 picsum 时不用翻 Vercel 日志就能定位。
 - 社媒文案（X/Reddit/HN）在 `/seo` 后台按需生成 + 一键复制，**人工发布，不自动发帖**（防封号）。
-- 可观测性：`/api/health` 的 `lastCronSummary`（`dailyTotal` / `skipped` 原因 / `pendingTotal` 关键词余量 / 模型表现），巡检不用翻 Vercel 日志。
+- 可观测性：`/api/health` 的 `lastCronSummary`（`dailyTotal` / `skipped` 原因 / `pendingTotal` 原始余量 / `pendingUsable` 可用常青余量 / `addedKeywords` Autocomplete 补词数 / `qualityRejected` 评审拦截数 / 模型表现），巡检不用翻 Vercel 日志。
+
+## 页面收录与 SEO 防线（改页面必守）
+- **根 `getMetadata()` 不得写死 `canonical`/`hreflang`/`robots`**（曾把 `/ai`、`/maic` 等一堆页 canonical 到首页，并与 404 输出两条冲突 robots）；子页在自身 `metadata.alternates.canonical` 声明自引用 canonical。
+- 文章不存在必须 `notFound()`（HTTP 404），禁止 200 +「Article not found」软 404；`getArticleById` 遇非 PGRST116 数据库故障抛错走 500，不把 DB 抖动伪装成 404。
+- 存量文章收录统一由 `lib/articleQuality.js` 的 `isIndexableArticle` 判定（正文 <300 词、残留/未闭合 `gen:` 占位符、中文标题/正文 CJK>40、无链接 `[1]` 伪引用 -> `noindex, follow` 并移出 sitemap/RSS/首页与相关文章内链）。`/articles` 为全量可收录文章分页归档，新增文章/页面同步 `/nav`、首页、页头页脚、`RelatedTools`、`sitemap`。
+- sitemap 静态页不写 `lastModified`（禁止每次请求填 `now`）；只有真实文章 `generated_at` 进 `lastmod`。`hk-predict`/`us-predict` 与主预测页表单高度重复，已设 `noindex, follow` 并移出 sitemap。
+- 结构化数据禁止假评分/假 `sameAs`：logo 用真实存在的 `/logo.png`，`JsonLd` 转义 `<`；财经页保留英文「not investment advice」免责声明。
 
 ## 自动化（Vercel Cron，见 vercel.json）
 - `/api/health` 每日 06:00 UTC：云服务保活 + 报告 `lastCronRun` / `lastCronSummary` / `lastNewsletter`

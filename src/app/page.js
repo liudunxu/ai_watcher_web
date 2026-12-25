@@ -165,9 +165,14 @@ export default async function Home() {
         {latestArticles.length > 0 && (
           <section className="py-8 px-5">
             <div className="max-w-4xl mx-auto">
-              <h2 className="text-xl font-bold text-white mb-6 text-center">
-                {isZh ? '最新文章' : 'Latest Guides'}
-              </h2>
+              <div className="flex items-center justify-between mb-6">
+                <h2 className="text-xl font-bold text-white">
+                  {isZh ? '最新文章' : 'Latest Guides'}
+                </h2>
+                <a href="/articles" className="text-cyan-300 hover:text-cyan-200 text-sm font-medium transition-colors">
+                  All guides →
+                </a>
+              </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {latestArticles.map((a) => (
                   <a

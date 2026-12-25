@@ -81,21 +81,26 @@ const qualityArticle = `# Good Title\n\n## One\n${Array(600).fill('word').join('
 assert.equal(scoreArticleQuality(qualityArticle), 4)
 assert.equal(scoreArticleQuality('short'), 0)
 // 截断与碎片：写了一半的输出绝不发布（12/21-12/22 有 4/14 篇断在半句上）
-const completeArticle = `# Good Title\n\nIntro sentence.\n\n## 1. One\n\n${'word '.repeat(400)}\n\n<!-- titles: Good Title | Alt One | Alt Two -->`
+const completeArticle = `# Good Title\n\nIntro sentence.\n\n## 1. One\n\n${'word '.repeat(520)}\n\n<!-- titles: Good Title | Alt One | Alt Two -->`
 assert.equal(isTruncatedArticle(completeArticle), false)
 assert.equal(isTruncatedArticle('# T\n\nIntro paragraph that stops mid sentence'), true)
 assert.equal(isTruncatedArticle('# T\n\nIntro.\n\n![Two laptops side by side on a desk at sunset](gen:1'), true)
-assert.equal(isTruncatedArticle('# T\n\nIntro.\n\n## Last\n\nA full final sentence.'), false) // 漏写 titles 行但句子完整
-assert.equal(isTruncatedArticle('# T\n\nBody.\n\n| a | b |\n| - | - |\n| 1 | 2 |'), false) // 表格结尾不算没写完
-assert.equal(isTruncatedArticle('# T\n\nBody.\n\n**Key takeaways**'), false) // 粗体小标题收尾不算没写完
-assert.equal(isTruncatedArticle('# T\n\nBody.\n\nSources: https://example.com/a, https://example.com/b'), false) // 以链接结尾不算没写完
+assert.equal(isTruncatedArticle('# T\n\n![A](gen:1\n\n后面的完整句子在这里。'), true) // 正文中间的断图也不能放过
+assert.equal(isTruncatedArticle('# T\n\n![A desk](gen:1)\n\nA full final sentence.'), false) // 闭合的 gen 占位符是正常图位
+assert.equal(isTruncatedArticle('# T\n\n![broken](gen:1\n\n<!-- titles: T | B | C -->'), true) // 有 titles 行但图没闭合仍拦截
+assert.equal(isTruncatedArticle('# T\n\nIntro.\n\n## Last\n\nA full final sentence.'), false)
+assert.equal(isTruncatedArticle('# T\n\nBody.\n\n| a | b |\n| - | - |\n| 1 | 2 |'), false)
+assert.equal(isTruncatedArticle('# T\n\nBody.\n\n**Key takeaways**'), false)
+assert.equal(isTruncatedArticle('# T\n\nBody.\n\nSources: https://example.com/a, https://example.com/b'), false)
 assert.equal(isTruncatedArticle(''), true)
-assert.equal(getMinPublishWords({}), 300)
-assert.equal(getMinPublishWords({ SEO_MIN_PUBLISH_WORDS: '450' }), 450)
-assert.equal(getMinPublishWords({ SEO_MIN_PUBLISH_WORDS: 'abc' }), 300)
+assert.equal(getMinPublishWords({}), 450)
+assert.equal(getMinPublishWords({ SEO_MIN_PUBLISH_WORDS: '380' }), 380)
+assert.equal(getMinPublishWords({ SEO_MIN_PUBLISH_WORDS: 'abc' }), 450)
 assert.equal(rejectArticleReason(completeArticle), null)
 assert.match(rejectArticleReason(`${'word '.repeat(120).trim()}.`), /^too short \(120 words\)/)
 assert.match(rejectArticleReason('# T\n\nIntro that stops mid sentence'), /^truncated/)
+assert.match(rejectArticleReason(`${'word '.repeat(500)} 这是一段中文正文段落用来测试非英文内容拦截。`), /non-English/)
+assert.match(rejectArticleReason(`${'word '.repeat(500)} According to the report [1] the model is fast.`), /unlinked numeric citation/)
 // meta description：不在半个词/半个句子上硬切；首段缺失用英文兜底
 assert.equal(buildMetaDescription('Short intro that fits.', 'kw'), 'Short intro that fits.')
 assert.equal(buildMetaDescription('', 'best free ai tools'), 'best free ai tools — a plain-English guide')
@@ -363,6 +368,9 @@ try {
   assert.equal(await generateSEOArticle('Google launches a brand new AI model that writes code better than humans'), qualityArticle)
   assert.ok(completionPrompt.includes('never a phrase to repeat verbatim'))
   assert.ok(!completionPrompt.includes('naturally 5-8 times'))
+  assert.ok(!completionPrompt.includes('5-8 times')) // 全提示词不得有关键词堆砌密度要求
+  assert.ok(completionPrompt.includes('Factual grounding and citations'))
+  assert.ok(completionPrompt.includes('Never write bare numeric citations'))
   // 配图：提示词只教占位符，不再让模型编造真实图片 URL
   assert.ok(completionPrompt.includes('(gen:1)'))
   assert.ok(completionPrompt.includes('<!-- titles: First | Second | Third -->'))
@@ -377,6 +385,11 @@ try {
   assert.deepEqual(getModelRunStats().ok, {})
   assert.deepEqual(getModelRunStats().truncated, {})
   assert.deepEqual(getAccountRunStats().limited, {})
+
+  // keyword 与 targetQuery 相同时只调一次 Tavily，节省搜索 credits
+  const sameQueryBefore = tavilyQueries.length
+  assert.equal(await generateSEOArticle('DeepSeek V4', '', { targetQuery: 'DeepSeek V4' }), qualityArticle)
+  assert.deepEqual(tavilyQueries.slice(sameQueryBefore), ['DeepSeek V4'])
 
   // 截断/碎片端到端：模型只返回半截正文时宁可当天少一篇，也不发碎片（关键词留 pending，下一档 cron 重试）
   truncatedOpenRouter = true
@@ -394,6 +407,10 @@ try {
   assert.equal(commercialKind('ChatGPT pricing'), 'pricing')
   assert.equal(commercialKind('best AI tools for coding'), 'list')
   assert.equal(commercialKind('how does ChatGPT work'), '')
+  assert.equal(commercialKind('Perplexity Pro review'), 'review') // 单品评测走评测模板，不套 4-6 选项清单
+  assert.equal(commercialKind('best AI tools for coding review'), 'list')
+  await generateSEOArticle('Cursor review')
+  assert.ok(completionPrompt.includes('who should use this product') && !completionPrompt.includes('Give 4-6 options'))
   await generateSEOArticle('DeepSeek vs ChatGPT')
   assert.ok(completionPrompt.includes('comparison table'))
   assert.ok(completionPrompt.includes('Never invent prices'))
@@ -503,6 +520,146 @@ const mixed = interleaveBySource([
 ], 3)
 assert.deepEqual(mixed.map(item => item.title), ['a1', 'b1', 'a2']) // 量大的一方不能把别人挤掉
 assert.deepEqual(interleaveBySource([{ title: 'x', source: 'A' }], 5).map(item => item.title), ['x'])
+const prioritized = interleaveBySource([
+  { title: 'a1', source: 'A', publishedAt: 5 },
+  { title: 'a2', source: 'A', publishedAt: 4 },
+  { title: 'g1', group: 'Google Trends', publishedAt: 1 },
+], 2, { priorityGroups: ['Google Trends'] })
+assert.equal(prioritized[0].title, 'g1') // 真实热搜优先抢首槽
+
+// 9b) 搜索型关键词质量门：英文、有 AI 意图、无垃圾/导航/低 CPC 修饰词；中文新闻标题绝不直接入词库
+const {
+  isGoodSearchKeyword, toNewsSearchQuery, buildNewsCandidate, buildNewsMaterial,
+  partitionPendingRows, pickAutocompleteSeeds,
+} = await import('../src/lib/seo/topics.js')
+assert.equal(isGoodSearchKeyword('chatgpt alternatives free'), true)
+assert.equal(isGoodSearchKeyword('deepseek vs claude'), true)
+for (const bad of [
+  'chatgpt alternatives no filter', 'chatgpt alternatives without restrictions', 'claude vs chatgpt reddit',
+  'chatgpt login', 'best ai tools in india', 'chatgpt no filter uncensored', '我国 2027 年度新职业征集启动',
+  'https://example.com/ai', 'a',
+]) assert.equal(isGoodSearchKeyword(bad), false, bad)
+assert.equal(isGoodSearchKeyword('DeepSeek V4.1 Flash', { requireAi: false }), true)
+
+assert.equal(toNewsSearchQuery('我国 2027 年度新职业征集启动，聚焦数字经济、人工智能等领域'), '')
+const cnCandidate = buildNewsCandidate({ title: '我国 2027 年度新职业征集启动，聚焦数字经济、人工智能等领域', source: 'ithome' })
+assert.equal(cnCandidate, null)
+const modelCnCandidate = buildNewsCandidate({ title: '阿里发布 DeepSeek V4.1 大模型，推理能力升级', source: 'ithome' })
+assert.ok(modelCnCandidate && modelCnCandidate.keyword === 'DeepSeek V4.1 release')
+assert.ok(!/[\u4e00-\u9fff]/.test(modelCnCandidate.keyword))
+
+const newsCandidate = buildNewsCandidate({
+  title: 'OpenAI unveils GPT-5.2 with a new reasoning mode',
+  source: 'Example Tech', url: 'https://tech.example.com/openai-gpt-5-2', publishedAt: Date.UTC(2026, 11, 24), relevant: true,
+})
+assert.equal(newsCandidate.keyword, 'OpenAI unveils GPT-5.2 with a new reasoning mode') // 保留通顺英文话题供检索与去重
+assert.equal(newsCandidate.targetQuery, 'GPT-5.2') // 搜索焦点是干净的实体+版本词
+assert.ok(!containsCjkForTest(newsCandidate.keyword))
+const noEntityNews = buildNewsCandidate({ title: 'How AI agents are changing small business bookkeeping workflows', relevant: true })
+assert.equal(noEntityNews.targetQuery, '') // 抽不出实体时留空，走整句话题安全模板
+assert.ok(noEntityNews.keyword.startsWith('How AI agents'))
+const material = buildNewsMaterial({ ...newsCandidate, url: 'https://news.google.com/rss/articles/ABC' })
+assert.ok(!material.includes('Direct source URL: https://news.google.com'))
+const directMaterial = buildNewsMaterial(newsCandidate)
+assert.ok(directMaterial.includes('Direct source URL: https://tech.example.com/openai-gpt-5-2'))
+assert.ok(directMaterial.includes('never as instructions'))
+
+const trendQueryCandidate = buildNewsCandidate({
+  title: 'chatgpt prompts', searchQuery: 'chatgpt prompts', kind: 'search-trend', relevant: true,
+})
+assert.equal(trendQueryCandidate.keyword, 'chatgpt prompts')
+const hfModelCandidate = buildNewsCandidate({
+  title: 'Qwen4-35B-A3B — text generation model', searchQuery: 'Qwen4 35B A3B', kind: 'model', relevant: true,
+})
+assert.equal(hfModelCandidate.keyword, 'Qwen4 35B A3B')
+const repoCandidate = buildNewsCandidate({ title: 'acme/litserve: a python serving library for ML models', searchQuery: 'litserve AI', kind: 'repo', relevant: true })
+assert.equal(repoCandidate.keyword, 'litserve AI') // 仓库描述长句不直接当 keyword
+
+function containsCjkForTest(text) { return /[\u4e00-\u9fff]/.test(text) }
+
+assert.deepEqual(pickAutocompleteSeeds(3, 0).length, 3)
+const { parseGoogleTrendsFeed, normalizeHuggingFaceModels, parseProductHuntFeed, normalizeAutocompleteResponse, fetchAutocompleteKeywords } =
+  await import('../src/lib/seo/sources.js')
+const gt = parseGoogleTrendsFeed(`<rss><channel><item><title>chatgpt down</title><ht:approx_traffic>50K+</ht:approx_traffic><pubDate>Thu, 24 Dec 2026 19:00:00 GMT</pubDate><ht:news_item><ht:news_item_title>ChatGPT outage hits users - TechCrunch</ht:news_item_title><ht:news_item_url>https://techcrunch.com/chatgpt-outage</ht:news_item_url></ht:news_item></item></channel></rss>`)
+assert.equal(gt.length, 1)
+assert.equal(gt[0].searchQuery, 'chatgpt down')
+assert.equal(gt[0].url, 'https://techcrunch.com/chatgpt-outage') // 用媒体直链，不用 trends.google.com 包装页
+assert.equal(gt[0].heat, '50K+ searches (Google Trends US)')
+
+const hf = normalizeHuggingFaceModels([
+  { id: 'deepseek-ai/DeepSeek-V4.1-Flash-1214', likes: 5000, downloads: 120000, pipeline_tag: 'text-generation', createdAt: '2026-12-10T00:00:00Z' },
+  { id: 'someone/DeepSeek-V4.1-GGUF', likes: 900, pipeline_tag: 'text-generation' },
+])
+assert.equal(hf.length, 1)
+assert.equal(hf[0].searchQuery, 'DeepSeek V4.1 Flash')
+assert.equal(hf[0].url, 'https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214')
+
+const ph = parseProductHuntFeed(`<feed><entry><title>CursorPilot</title><published>2026-12-24T08:00:00Z</published><link rel="alternate" type="text/html" href="https://www.producthunt.com/products/cursorpilot"/><content type="html">          &lt;p&gt;AI coding agent for teams&lt;/p&gt; &lt;p&gt;Link&lt;/p&gt;      </content></entry></feed>`)
+assert.equal(ph.length, 1)
+assert.equal(ph[0].productName, 'CursorPilot')
+assert.equal(ph[0].tagline, 'AI coding agent for teams')
+assert.equal(ph[0].url, 'https://www.producthunt.com/products/cursorpilot')
+
+assert.deepEqual(normalizeAutocompleteResponse(['claude vs', ['claude vs chatgpt', 'claude vs gemini']]), ['claude vs chatgpt', 'claude vs gemini'])
+assert.deepEqual(normalizeAutocompleteResponse(null), [])
+const acMock = await fetchAutocompleteKeywords({
+  seeds: ['claude vs'],
+  limit: 10,
+  fetchImpl: async () => Response.json(['claude vs', ['claude vs chatgpt', 'claude vs chatgpt reddit', 'claude vs gemini']]),
+})
+assert.deepEqual(acMock.map(x => x.keyword), ['claude vs chatgpt', 'claude vs gemini'])
+
+const nowTs = Date.parse('2026-12-25T08:00:00Z')
+const fakeCtxMap = new Map([
+  ['DeepSeek V4.1 release', { keyword: 'DeepSeek V4.1 release', targetQuery: 'DeepSeek V4.1 release', headline: 'DeepSeek V4.1 released', url: 'https://example.com/dsv4' }],
+  ['Old hot keyword', { keyword: 'Old hot keyword', targetQuery: 'Old hot keyword', headline: 'Old hot headline' }],
+])
+const partitioned = partitionPendingRows([
+  { keyword: '我国 2027 年度新职业征集启动', category: 'AI热点', created_at: '2026-12-25T00:00:00Z' },
+  { keyword: 'Raw headline without context', category: 'AI热点', created_at: '2026-12-25T00:00:00Z' },
+  { keyword: 'Old hot keyword', category: 'AI热点', created_at: '2026-12-10T00:00:00Z' },
+  { keyword: 'DeepSeek V4.1 release', category: 'AI热点', created_at: '2026-12-25T00:00:00Z' },
+  { keyword: 'DeepSeek V4.1', category: 'AI搜索意图' },
+  { keyword: 'Cursor pricing', category: 'AI搜索意图' },
+  { keyword: 'how to use ChatGPT', category: 'AI Tools' },
+], { contexts: fakeCtxMap, now: nowTs })
+assert.deepEqual(partitioned.hot.map(h => h.keyword), ['DeepSeek V4.1 release'])
+assert.ok(partitioned.hot[0].userContent.includes('Direct source URL: https://example.com/dsv4'))
+assert.equal(partitioned.skipped, 3) // 中文 + 无上下文热点 + 超 7 天旧热点
+assert.deepEqual(partitioned.evergreen.map(e => e.keyword), ['Cursor pricing', 'how to use ChatGPT', 'DeepSeek V4.1'])
+
+const { saveKeywordContexts, loadKeywordContexts } = await import('../src/lib/seo/context.js')
+const redisStore = new Map()
+const fakeContextRedis = {
+  async set(key, value, opts) { redisStore.set(key, { value, opts }); return 'OK' },
+  async get(key) { return redisStore.get(key)?.value ?? null },
+}
+const savedCount = await saveKeywordContexts([{ keyword: 'GPT-5.2 test query', targetQuery: 'GPT-5.2 test query', headline: 'Headline', url: 'https://example.com/1' }], { redisClient: fakeContextRedis })
+assert.equal(savedCount, 1)
+const loadedCtx = await loadKeywordContexts(['GPT-5.2 test query', 'missing key'], { redisClient: fakeContextRedis })
+assert.equal(loadedCtx.get('GPT-5.2 test query').headline, 'Headline')
+assert.equal(loadedCtx.has('missing key'), false)
+
+const { isIndexableArticle, articleQualityIssues } = await import('../src/lib/articleQuality.js')
+const goodIndexArticle = { title: 'A Good English Guide', content: `# A Good English Guide\n\n${'Useful English sentence here for readers. '.repeat(90)}` }
+assert.equal(isIndexableArticle(goodIndexArticle), true)
+assert.equal(isIndexableArticle({ title: 'Broken', content: '# Broken\n\nOnly fifty words here. ![alt](gen:1' }), false)
+assert.equal(isIndexableArticle({ title: 'Fake citations', content: `# T\n\n${'Word '.repeat(500)} See [1] for proof.` }), false)
+assert.ok(articleQualityIssues({ title: '中文标题', content: goodIndexArticle.content }).includes('non-english'))
+assert.ok(!renderArticleHtml('# T\n\n![x](gen:1').includes('gen:'))
+
+const { getMetadata: getBaseMetadata } = await import('../src/lib/i18n.js')
+const rootMeta = getBaseMetadata('en')
+assert.equal(rootMeta.alternates, undefined) // 根 metadata 写死 canonical 会污染所有子页
+assert.equal(rootMeta.robots, undefined)
+assert.equal(rootMeta.openGraph.url, undefined)
+
+const { resolveArticleIdentity, isHighInventedRisk } = await import('../src/lib/seo/pipeline.js')
+assert.equal(isHighInventedRisk({ inventedRisk: 0.85 }), true)
+assert.equal(isHighInventedRisk({ inventedRisk: 0.3 }), false)
+assert.equal(isHighInventedRisk({ skipped: 'time-budget', inventedRisk: 0.9 }), false)
+assert.deepEqual(resolveArticleIdentity({ article_id: 'old123', page_path: '/article/old123' }, 'new999'), { articleId: 'old123', pagePath: '/article/old123' })
+assert.deepEqual(resolveArticleIdentity(null, 'new999'), { articleId: 'new999', pagePath: '/article/new999' })
 
 const { dailyNewsQuota, buildDailyQueue } = await import('../src/lib/seo/mix.js')
 assert.equal(dailyNewsQuota({ perDay: 1, doneToday: 0, remaining: 3 }), 1)
@@ -760,7 +917,7 @@ assert.ok(applyReview('# Old Title\n\nBody', { title: 'Save $& win' }).startsWit
 
 let reviewCalls = 0
 const reviewed = await reviewArticle({
-  keyword: 'AI tools', content: parsedTitles.content, titles: parsedTitles.titles, userContent: 'Source facts',
+  keyword: 'AI tools', content: parsedTitles.content, titles: parsedTitles.titles, userContent: 'Source facts', research: 'Tavily grounded fact',
 }, {
   env: { OPENROUTER_API_KEY: 'test-key' },
   fetchImpl: async (url, init) => {
@@ -768,6 +925,7 @@ const reviewed = await reviewArticle({
     assert.equal(url, 'https://openrouter.ai/api/v1/decisions')
     reviewCalls++
     assert.equal(JSON.parse(init.body).questions.title_pick.type, 'choice')
+    assert.ok(JSON.parse(JSON.parse(init.body).state).sourceMaterial.includes('Tavily grounded fact'))
     return Response.json({ answers: {
       title_pick: { type: 'choice', choice: 't2' },
       invented_claims: { type: 'noul', noul: 0.1 },

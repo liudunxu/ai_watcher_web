@@ -7,6 +7,7 @@ const AI_TOOLS = [
   { href: '/llm-leaderboard', emoji: '🏆', name: 'LLM Leaderboard' },
 ]
 const AI_NEWS = [
+  { href: '/articles', emoji: '📚', name: 'All AI Guides' },
   { href: '/news/openclaw', emoji: '🦞', name: 'Tencent QClaw' },
   { href: '/claude-code-leak', emoji: '📦', name: 'Claude Code Leak' },
   { href: '/harness', emoji: '🐴', name: 'AI Harness' },

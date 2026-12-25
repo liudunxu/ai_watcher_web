@@ -1,4 +1,5 @@
 export const metadata = {
+  alternates: { canonical: 'https://www.zkwatcher.top/ai/claude' },
   title: 'Claude AI Guide - How to Use Anthropic Claude',
   description: 'Learn how to use Claude AI by Anthropic: getting started, Claude 3.5/4 model comparison, and using the Claude Code terminal tool.',
   keywords: ['Claude', 'Claude AI', 'Anthropic', 'Claude tutorial', 'Claude sign up', 'AI assistant'],

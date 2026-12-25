@@ -1,93 +1,80 @@
-import { supabase } from '../lib/supabase'
+import { getIndexableArticles } from '../lib/article'
 
-// 动态渲染：实时查 Supabase。避免构建时 Supabase 恰好暂停/无数据，把空文章列表烤进静态 sitemap。
+// 动态渲染：实时查 Supabase，只把「可收录」文章放进 sitemap。
 export const dynamic = 'force-dynamic'
 
 export default async function sitemap() {
   const baseUrl = 'https://www.zkwatcher.top'
 
-  const now = new Date()
-  const weekly = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000)
-  const monthly = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000)
-
-  const staticPages = [
-    { url: baseUrl, lastModified: now, changeFrequency: 'daily', priority: 1.0 },
-    { url: `${baseUrl}/nav`, lastModified: weekly, changeFrequency: 'weekly', priority: 0.9 },
-
-    // AI 工具
-    { url: `${baseUrl}/ai`, lastModified: weekly, changeFrequency: 'weekly', priority: 0.8 },
-    { url: `${baseUrl}/ai/deepseek`, lastModified: weekly, changeFrequency: 'weekly', priority: 0.7 },
-    { url: `${baseUrl}/ai/claude`, lastModified: weekly, changeFrequency: 'weekly', priority: 0.7 },
-    { url: `${baseUrl}/ai/coze`, lastModified: weekly, changeFrequency: 'weekly', priority: 0.7 },
-    { url: `${baseUrl}/ai/perplexity`, lastModified: weekly, changeFrequency: 'weekly', priority: 0.7 },
-    { url: `${baseUrl}/prompt`, lastModified: weekly, changeFrequency: 'weekly', priority: 0.6 },
-    { url: `${baseUrl}/prompt-generator`, lastModified: weekly, changeFrequency: 'weekly', priority: 0.7 },
-    { url: `${baseUrl}/ai-compare`, lastModified: weekly, changeFrequency: 'weekly', priority: 0.7 },
-    { url: `${baseUrl}/chinese-ai`, lastModified: weekly, changeFrequency: 'weekly', priority: 0.7 },
-    { url: `${baseUrl}/free-ai-tools`, lastModified: weekly, changeFrequency: 'weekly', priority: 0.7 },
-    { url: `${baseUrl}/ai-art-tools`, lastModified: weekly, changeFrequency: 'weekly', priority: 0.7 },
-    { url: `${baseUrl}/ai-coding-tools`, lastModified: weekly, changeFrequency: 'weekly', priority: 0.7 },
-    { url: `${baseUrl}/ai-assistants`, lastModified: weekly, changeFrequency: 'weekly', priority: 0.7 },
-    { url: `${baseUrl}/ai-voice-tools`, lastModified: weekly, changeFrequency: 'weekly', priority: 0.7 },
-    { url: `${baseUrl}/ai-video-tools`, lastModified: weekly, changeFrequency: 'weekly', priority: 0.7 },
-    { url: `${baseUrl}/ai-productivity-tools`, lastModified: weekly, changeFrequency: 'weekly', priority: 0.7 },
-    { url: `${baseUrl}/ai-search-tools`, lastModified: weekly, changeFrequency: 'weekly', priority: 0.7 },
-    { url: `${baseUrl}/draw-prompts`, lastModified: weekly, changeFrequency: 'weekly', priority: 0.7 },
-    { url: `${baseUrl}/weekly-report`, lastModified: weekly, changeFrequency: 'weekly', priority: 0.7 },
-    { url: `${baseUrl}/maic`, lastModified: monthly, changeFrequency: 'monthly', priority: 0.6 },
-    { url: `${baseUrl}/llm-leaderboard`, lastModified: weekly, changeFrequency: 'weekly', priority: 0.6 },
-
-    // AI 财经
-    { url: `${baseUrl}/stock`, lastModified: now, changeFrequency: 'daily', priority: 0.8 },
-    { url: `${baseUrl}/stock/predict`, lastModified: now, changeFrequency: 'daily', priority: 0.8 },
-    { url: `${baseUrl}/stock/hk-predict`, lastModified: now, changeFrequency: 'daily', priority: 0.7 },
-    { url: `${baseUrl}/stock/us-predict`, lastModified: now, changeFrequency: 'daily', priority: 0.7 },
-    { url: `${baseUrl}/guru`, lastModified: now, changeFrequency: 'daily', priority: 0.7 },
-
-    // AI 资讯
-    { url: `${baseUrl}/nvidia`, lastModified: weekly, changeFrequency: 'weekly', priority: 0.7 },
-    { url: `${baseUrl}/alibaba`, lastModified: weekly, changeFrequency: 'weekly', priority: 0.7 },
-    { url: `${baseUrl}/news/openclaw`, lastModified: weekly, changeFrequency: 'weekly', priority: 0.7 },
-    { url: `${baseUrl}/github-rank`, lastModified: weekly, changeFrequency: 'weekly', priority: 0.6 },
-    { url: `${baseUrl}/claude-code-leak`, lastModified: monthly, changeFrequency: 'monthly', priority: 0.7 },
-    { url: `${baseUrl}/harness`, lastModified: monthly, changeFrequency: 'monthly', priority: 0.7 },
-
-    // AI 互动
-    { url: `${baseUrl}/ai-quiz`, lastModified: weekly, changeFrequency: 'weekly', priority: 0.7 },
-    { url: `${baseUrl}/turing-test`, lastModified: weekly, changeFrequency: 'weekly', priority: 0.7 },
-    { url: `${baseUrl}/ai-tictactoe`, lastModified: weekly, changeFrequency: 'weekly', priority: 0.7 },
-    { url: `${baseUrl}/ai-decision`, lastModified: now, changeFrequency: 'daily', priority: 0.7 },
-
-    // 静态页面
-    { url: `${baseUrl}/features`, lastModified: monthly, changeFrequency: 'monthly', priority: 0.4 },
-    { url: `${baseUrl}/about`, lastModified: monthly, changeFrequency: 'monthly', priority: 0.4 },
-    { url: `${baseUrl}/contact`, lastModified: monthly, changeFrequency: 'monthly', priority: 0.4 },
-    { url: `${baseUrl}/privacy`, lastModified: monthly, changeFrequency: 'monthly', priority: 0.3 },
-    { url: `${baseUrl}/terms`, lastModified: monthly, changeFrequency: 'monthly', priority: 0.3 },
+  // 静态页不写 lastModified：每次请求都填当前时间属于虚假更新信号，Google 会忽略整站 lastmod。
+  const staticPaths = [
+    { path: '', changeFrequency: 'daily', priority: 1.0 },
+    { path: '/articles', changeFrequency: 'daily', priority: 0.9 },
+    { path: '/nav', changeFrequency: 'weekly', priority: 0.8 },
+    { path: '/ai', changeFrequency: 'weekly', priority: 0.8 },
+    { path: '/ai/deepseek', changeFrequency: 'weekly', priority: 0.7 },
+    { path: '/ai/claude', changeFrequency: 'weekly', priority: 0.7 },
+    { path: '/ai/coze', changeFrequency: 'weekly', priority: 0.7 },
+    { path: '/ai/perplexity', changeFrequency: 'weekly', priority: 0.7 },
+    { path: '/prompt', changeFrequency: 'weekly', priority: 0.6 },
+    { path: '/prompt-generator', changeFrequency: 'weekly', priority: 0.7 },
+    { path: '/ai-compare', changeFrequency: 'weekly', priority: 0.7 },
+    { path: '/chinese-ai', changeFrequency: 'weekly', priority: 0.7 },
+    { path: '/free-ai-tools', changeFrequency: 'weekly', priority: 0.7 },
+    { path: '/ai-art-tools', changeFrequency: 'weekly', priority: 0.7 },
+    { path: '/ai-coding-tools', changeFrequency: 'weekly', priority: 0.7 },
+    { path: '/ai-assistants', changeFrequency: 'weekly', priority: 0.7 },
+    { path: '/ai-voice-tools', changeFrequency: 'weekly', priority: 0.7 },
+    { path: '/ai-video-tools', changeFrequency: 'weekly', priority: 0.7 },
+    { path: '/ai-productivity-tools', changeFrequency: 'weekly', priority: 0.7 },
+    { path: '/ai-search-tools', changeFrequency: 'weekly', priority: 0.7 },
+    { path: '/draw-prompts', changeFrequency: 'weekly', priority: 0.7 },
+    { path: '/weekly-report', changeFrequency: 'weekly', priority: 0.7 },
+    { path: '/maic', changeFrequency: 'monthly', priority: 0.6 },
+    { path: '/llm-leaderboard', changeFrequency: 'weekly', priority: 0.6 },
+    { path: '/stock', changeFrequency: 'daily', priority: 0.7 },
+    { path: '/stock/predict', changeFrequency: 'daily', priority: 0.7 },
+    { path: '/guru', changeFrequency: 'weekly', priority: 0.7 },
+    { path: '/nvidia', changeFrequency: 'weekly', priority: 0.7 },
+    { path: '/alibaba', changeFrequency: 'weekly', priority: 0.7 },
+    { path: '/news/openclaw', changeFrequency: 'weekly', priority: 0.7 },
+    { path: '/github-rank', changeFrequency: 'weekly', priority: 0.6 },
+    { path: '/claude-code-leak', changeFrequency: 'monthly', priority: 0.6 },
+    { path: '/harness', changeFrequency: 'monthly', priority: 0.6 },
+    { path: '/ai-quiz', changeFrequency: 'weekly', priority: 0.7 },
+    { path: '/turing-test', changeFrequency: 'weekly', priority: 0.7 },
+    { path: '/ai-tictactoe', changeFrequency: 'weekly', priority: 0.7 },
+    { path: '/ai-decision', changeFrequency: 'daily', priority: 0.7 },
+    { path: '/features', changeFrequency: 'monthly', priority: 0.4 },
+    { path: '/about', changeFrequency: 'monthly', priority: 0.4 },
+    { path: '/contact', changeFrequency: 'monthly', priority: 0.4 },
+    { path: '/privacy', changeFrequency: 'monthly', priority: 0.3 },
+    { path: '/terms', changeFrequency: 'monthly', priority: 0.3 },
   ]
+
+  const staticPages = staticPaths.map(p => ({
+    url: `${baseUrl}${p.path}`,
+    changeFrequency: p.changeFrequency,
+    priority: p.priority,
+  }))
 
   let articlePages = []
   try {
-    const { data: articles } = await supabase
-      .from('seo_articles')
-      .select('article_id, keyword, generated_at, page_path')
-      .order('generated_at', { ascending: false })
-      .limit(200)
-
-    if (articles && articles.length > 0) {
-      articlePages = articles
-        .filter(a => a.page_path || a.article_id)
-        .map(article => ({
-          // 文章路由按 article_id 解析，URL 必须用 page_path（/article/<id>），不能用 keyword
-          url: `${baseUrl}${article.page_path || `/article/${article.article_id}`}`,
-          lastModified: article.generated_at ? new Date(article.generated_at) : weekly,
-          changeFrequency: 'weekly',
-          priority: 0.6,
-        }))
-    }
+    const articles = await getIndexableArticles(500)
+    articlePages = articles.map(article => ({
+      url: `${baseUrl}${article.page_path || `/article/${article.article_id}`}`,
+      lastModified: article.generated_at ? new Date(article.generated_at) : undefined,
+      changeFrequency: 'weekly',
+      priority: 0.7,
+    }))
   } catch (error) {
     console.error('Sitemap: 获取文章列表失败', error)
   }
 
-  return [...staticPages, ...articlePages]
+  const seen = new Set()
+  return [...staticPages, ...articlePages].filter(entry => {
+    if (!entry.url || seen.has(entry.url)) return false
+    seen.add(entry.url)
+    return true
+  })
 }

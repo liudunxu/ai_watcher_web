@@ -234,6 +234,6 @@ export async function applyArticleImages(content, {
     })
     result = cleanup(out)
   }
-  // 兜底：清掉格式写坏、没被解析到的 gen: 残留标记（含被截断、括号没闭合的），避免渲染成正文乱码
-  return result.replace(/!\[[^\]\n]*\]\(\s*gen:[^)\n]*(?:\)|(?=\s|$))/gi, '').replace(/\n{3,}/g, '\n\n')
+  // 兜底：清掉格式写坏、没被解析到的 gen: 残留标记（含括号没闭合、整行粘连正文的情况），避免渲染成乱码
+  return result.replace(/!\[[^\]\n]*\]\(\s*gen:[^\n]*/gi, '').replace(/\n{3,}/g, '\n\n')
 }

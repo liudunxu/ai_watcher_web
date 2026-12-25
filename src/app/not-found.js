@@ -1,6 +1,10 @@
-'use client'
-
 import Link from 'next/link'
+
+// Next 14 的 not-found 会自动注入唯一一条 <meta name="robots" content="noindex">，这里不再重复声明 robots
+export const metadata = {
+  title: 'Page Not Found',
+  description: 'The page you are looking for does not exist or has been moved.',
+}
 
 export default function NotFound() {
   return (

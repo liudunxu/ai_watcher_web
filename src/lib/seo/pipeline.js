@@ -1,23 +1,54 @@
-import { generateSEOArticle, extractMetadata } from './generator'
-import { applyArticleImages } from './images'
-import { applyReview, parseTitleCandidates, reviewArticle } from './review'
-import { ensureLeadingH1, resolveArticleTitle } from '../articleTitle'
-import { pingIndexNow } from '../indexnow'
-import { supabase } from '../supabase'
+import { generateSEOArticle, extractMetadata, rejectArticleReason } from './generator.js'
+import { applyArticleImages } from './images.js'
+import { applyReview, parseTitleCandidates, reviewArticle } from './review.js'
+import { ensureLeadingH1, resolveArticleTitle } from '../articleTitle.js'
+import { containsCjk } from './intent.js'
+import { pingIndexNow } from '../indexnow.js'
+import { supabase } from '../supabase.js'
 
 const TABLE_KEYWORDS = 'seo_keywords'
 const TABLE_ARTICLES = 'seo_articles'
 
-// 生成短 UUID（时间戳 + 随机）
+// 评审认为「无来源具体数据」概率达到该阈值即拦截发布（仍留关键词，热点垃圾选题由 cron 标记 skipped）。
+export const MAX_INVENTED_RISK = 0.8
+
+function makeError(message, code) {
+  const error = new Error(message)
+  if (code) error.code = code
+  return error
+}
+
 export function generateShortId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
 }
 
-// 配图逻辑见 ./images.js：按占位符生成插画并托管到自有 Storage，失败回落 picsum。
+export function resolveArticleIdentity(existing, fallbackId) {
+  const articleId = existing?.article_id || fallbackId
+  return { articleId, pagePath: existing?.page_path || `/article/${articleId}` }
+}
+
+export function isHighInventedRisk(review) {
+  return Boolean(!review?.skipped && typeof review?.inventedRisk === 'number' && review.inventedRisk >= MAX_INVENTED_RISK)
+}
+
+async function findExistingArticle(effectiveKeyword) {
+  try {
+    const { data, error } = await supabase
+      .from(TABLE_ARTICLES)
+      .select('article_id, page_path')
+      .eq('keyword', effectiveKeyword)
+      .maybeSingle()
+    if (error || !data?.article_id) return null
+    return data
+  } catch {
+    return null
+  }
+}
 
 /**
  * 生成并保存一篇 SEO 文章（generate 路由与每日 Cron 共用）。
- * @returns {{success, keyword, articleId, metadata, review, contentLength, pagePath, images}}
+ * 顺序：生成正文 → 标题候选解析 → 评审（含无来源数字风险拦截）→ 发布级硬校验 → 配图 → 按原 URL 落库。
+ * 重写同一 keyword 时复用原 article_id/page_path，避免换 URL 让已收录页面变 404。
  */
 export async function generateAndSaveArticle({ keyword, userContent, targetQuery, remainingMs } = {}) {
   let effectiveKeyword = keyword
@@ -25,49 +56,57 @@ export async function generateAndSaveArticle({ keyword, userContent, targetQuery
     effectiveKeyword = userContent.slice(0, 50).replace(/[^\u4e00-\u9fa5a-zA-Z0-9]/g, ' ').trim() || '主题文章'
   }
   if (!effectiveKeyword) {
-    throw new Error('关键词或内容不能都为空')
+    throw makeError('关键词或内容不能为空')
   }
 
+  const existing = await findExistingArticle(effectiveKeyword)
+  const { articleId, pagePath: articlePath } = resolveArticleIdentity(existing, generateShortId())
   const deadline = remainingMs ? Date.now() + remainingMs : Infinity
-  const content = await generateSEOArticle(effectiveKeyword, userContent, { targetQuery, remainingMs })
-  // 配图：按正文里的 gen:N 占位符生成插画并托管到自有 Storage；失败回落 picsum，不阻塞发布
-  const articleId = generateShortId()
+
+  const meta = {}
+  const content = await generateSEOArticle(effectiveKeyword, userContent, { targetQuery, remainingMs, meta })
+  const { titles, content: withoutTitles } = parseTitleCandidates(content)
+  const review = remainingMs && Date.now() > deadline - 20_000
+    ? { skipped: 'time-budget' }
+    : await reviewArticle({ keyword: effectiveKeyword, content: withoutTitles, titles, userContent, research: meta.research || '' })
+
+  if (isHighInventedRisk(review)) {
+    throw makeError(`无来源具体数据风险过高（invented_risk=${review.inventedRisk}），不予发布`, 'invented-claims')
+  }
+
+  const fixedContent = applyReview(withoutTitles, review)
+  const metadata = await extractMetadata(fixedContent, effectiveKeyword, userContent)
+  const finalText = ensureLeadingH1(fixedContent, metadata.title, effectiveKeyword)
+  if (containsCjk(metadata.title)) throw makeError('标题包含非英文字符', 'quality-rejected')
+  const rejectReason = rejectArticleReason(finalText)
+  if (rejectReason) throw makeError(`文章内容不可发布（${rejectReason}）`, 'thin-content')
+
   const imageStats = { generated: 0, fallback: 0, errors: [] }
-  const illustrated = await applyArticleImages(content, {
+  const illustrated = await applyArticleImages(finalText, {
     keyword: effectiveKeyword,
-    title: resolveArticleTitle({ keyword: effectiveKeyword, content }),
+    title: resolveArticleTitle({ title: metadata.title, keyword: effectiveKeyword, content: finalText }),
     articleId,
     stats: imageStats,
   })
-  const { titles, content: withoutTitles } = parseTitleCandidates(illustrated)
-  // 评审是可选步骤：函数剩余时间不足时跳过，优先保证文章落库（remainingMs 由 cron 传入）
-  const review = remainingMs && Date.now() > deadline - 20_000
-    ? { skipped: 'time-budget' }
-    : await reviewArticle({ keyword: effectiveKeyword, content: withoutTitles, titles, userContent })
-  const fixedContent = applyReview(withoutTitles, review)
-  const metadata = await extractMetadata(fixedContent, effectiveKeyword, userContent)
-  // 正文保证有一个规范 H1：模型漏写、或把 H1 写成裸关键词时补/换，页面 H1 与标题保持一致
-  const finalContent = ensureLeadingH1(fixedContent, metadata.title, effectiveKeyword)
+  if (/\bgen:\d+\b/.test(illustrated)) {
+    throw makeError('正文残留未替换的图片占位符', 'thin-content')
+  }
 
-  const articlePath = `/article/${articleId}`
   const now = new Date().toISOString()
-
-  // 先落文章、再把关键词标记为完成：文章存失败或函数被强杀时，关键词仍是 pending 明天自动重试，
-  // 不会白白吃掉一个关键词。
   const { error: upsertError } = await supabase
     .from(TABLE_ARTICLES)
     .upsert({
       keyword: effectiveKeyword,
       title: metadata.title,
       description: metadata.description,
-      content: finalContent,
+      content: illustrated,
       page_path: articlePath,
       generated_at: now,
       article_id: articleId,
     }, { onConflict: 'keyword' })
 
   if (upsertError) {
-    throw new Error(`文章保存失败: ${upsertError.message}`)
+    throw makeError(`文章保存失败: ${upsertError.message}`)
   }
 
   if (keyword) {
@@ -78,10 +117,6 @@ export async function generateAndSaveArticle({ keyword, userContent, targetQuery
     if (kwError) console.error('更新关键词状态失败:', kwError)
   }
 
-  // 社媒文案改为按需生成（/seo 后台「社媒文案」按钮 → /api/seo/social POST），
-  // 不再占用 cron 时间预算——免费模型上社媒调用失败率高，白烧重试时间。
-
-  // IndexNow：通知 Bing/Yandex 立即抓取新文章（失败不阻塞）
   await pingIndexNow(`https://www.zkwatcher.top${articlePath}`)
 
   return {
@@ -90,7 +125,7 @@ export async function generateAndSaveArticle({ keyword, userContent, targetQuery
     articleId,
     metadata,
     review,
-    contentLength: content.length,
+    contentLength: illustrated.length,
     pagePath: articlePath,
     images: imageStats,
   }

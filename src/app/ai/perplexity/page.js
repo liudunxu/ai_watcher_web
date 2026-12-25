@@ -1,4 +1,5 @@
 export const metadata = {
+  alternates: { canonical: 'https://www.zkwatcher.top/ai/perplexity' },
   title: 'Perplexity AI Guide - Best AI Search Engines in 2026',
   description: 'Perplexity AI alternatives and comparisons: AI search engines accessible in China, including DeepSeek, Metaso AI, and Kimi.',
   keywords: ['Perplexity', 'AI search', 'Perplexity alternatives', 'Metaso AI', 'Kimi', 'AI search engine'],

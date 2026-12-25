@@ -4,14 +4,23 @@
 // 已知 AI 产品/公司。长词排前面，避免 GPT 抢走 ChatGPT、Copilot 抢走 GitHub Copilot。
 // 刻意不收 Nova / Phi / Ernie 这类歧义词，避免把无关标题硬绑到一个词上。
 const ENTITIES = [
-  'ChatGPT', 'GitHub Copilot', 'Microsoft Copilot', 'Apple Intelligence', 'Stable Diffusion',
+  'Claude Code', 'ChatGPT', 'GitHub Copilot', 'Microsoft Copilot', 'Apple Intelligence', 'Stable Diffusion',
   'Google AI', 'Meta AI', 'Command R', 'Hugging Face', 'Mistral Large',
   'OpenAI', 'Anthropic', 'DeepSeek', 'Midjourney', 'ElevenLabs', 'Perplexity', 'Moonshot',
   'SambaNova', 'Windsurf', 'Hunyuan', 'MiniMax', 'Cohere', 'Alibaba', 'Zhipu', 'Hailuo',
   'Claude', 'Gemini', 'Copilot', 'Llama', 'Mistral', 'Qwen', 'Kimi', 'Grok', 'xAI', 'Nvidia',
   'Sora', 'Runway', 'Cursor', 'Devin', 'Codex', 'Whisper', 'Gemma', 'Doubao', 'GLM',
-  'Kling', 'Veo', 'Imagen', 'Baidu', 'Ollama', 'vLLM', 'LangChain', 'Dify', 'Coze', 'GPT',
+  'Kling', 'Veo', 'Imagen', 'Baidu', 'Ollama', 'vLLM', 'LangChain', 'Dify', 'Coze', 'Suno', 'ComfyUI', 'GPT',
 ].sort((a, b) => b.length - a.length)
+
+// 中英文 AI 实体与通用术语：热点标题初筛、搜索联想词过滤共用同一份正则，避免两处标准漂移。
+export const AI_RELEVANCE_RE = /\bAI\b|artificial intelligence|\bLLM\b|\bRAG\b|GPT|ChatGPT|Claude|Gemini|DeepSeek|Llama|Copilot|\bagent(s|ic)?\b|chatbot|machine learning|neural|world model|\bGPU(s)?\b|Nvidia|OpenAI|Anthropic|Midjourney|Sora\b|Runway|ElevenLabs|Perplexity|Cursor\b|Windsurf|Qwen|Mistral|Grok\b|xAI\b|Hugging Face|\bollama\b|\bvLLM\b|ComfyUI|Stable Diffusion|Kling|Suno\b|robot|autonomous|self-driving|人工智能|大模型|世界模型|智能体|聊天机器人|机器学习|神经网络|具身智能|机器人|自动驾驶|算力|英伟达|混元|通义|千问|文心|豆包|3D生成/i
+
+export const CJK_RE = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/
+
+export function containsCjk(text) {
+  return CJK_RE.test(String(text || ''))
+}
 
 const CANONICAL = new Map(ENTITIES.map(name => [name.toLowerCase(), name]))
 

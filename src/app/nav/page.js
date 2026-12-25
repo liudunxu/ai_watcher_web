@@ -11,9 +11,9 @@ export async function generateMetadata() {
   const isZh = locale === 'zh'
   
   return {
-    title: isZh ? '导航页 - 实用工具集合 - AI观察' : 'Navigation - All Tools - AIWatcher',
+    title: isZh ? '导航页 - AI 工具与资讯集合' : 'Navigation - All Tools',
     description: isZh 
-      ? '汇集各种实用工具和资讯页面，包括摇骰子、股市预测、姓名大全、热搜榜、星座运势、塔罗牌测试等。AI观察工具箱一触即达。'
+      ? '汇集 AI 工具目录、大模型指南、提示词与资讯页面的实用导航。'
       : 'Collection of useful tools and news pages. AIWatcher toolbox at your fingertips.',
     keywords: isZh
       ? ['导航', '工具箱', '实用工具', '在线工具', '运势查询', '算命工具', 'AI工具']
@@ -94,6 +94,7 @@ export default function NavPage() {
     {
       title: t('navPage.aiNews', locale),
       items: [
+        { name: isZh ? '最新AI文章' : 'All AI Guides', url: '/articles', desc: isZh ? '全部原创英文 AI 指南与教程' : 'All original AI guides and tutorials' },
         { name: isZh ? '腾讯QClaw' : 'Tencent QClaw', url: '/news/openclaw', desc: isZh ? '微信一句话操控电脑' : 'WeChat AI agent' },
         { name: isZh ? 'Claude Code解析' : 'Claude Code', url: '/claude-code-leak', desc: isZh ? '源码泄漏事件解读' : 'Source leak analysis' },
         { name: isZh ? '大模型Harness' : 'AI Harness', url: '/harness', desc: isZh ? 'AI Agent 的缰绳与马鞍' : 'AI agent harness' },

@@ -51,6 +51,7 @@ function SiteFooter() {
     {
       title: t('footer.aiNews'),
       links: [
+        { name: isZh ? '最新AI文章' : 'All AI Guides', url: '/articles' },
         { name: isZh ? '腾讯QClaw' : 'Tencent QClaw', url: '/news/openclaw' },
         { name: isZh ? 'Claude Code解析' : 'Claude Code', url: '/claude-code-leak' },
         { name: isZh ? '大模型Harness' : 'AI Harness', url: '/harness' },

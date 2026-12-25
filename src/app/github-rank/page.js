@@ -5,6 +5,7 @@ import { buildGithubRanking, fetchTrendingAiRepos } from '../../lib/github'
 export const revalidate = 3600
 
 export const metadata = {
+  alternates: { canonical: 'https://www.zkwatcher.top/github-rank' },
   title: 'GitHub AI Trends - New Open Source Projects',
   description: 'Discover new AI repositories on GitHub, ranked by stars with live data from the GitHub Search API.',
   keywords: ['GitHub trending', 'open source projects', 'AI repositories', 'LLM projects', 'AI agents', 'open source software'],

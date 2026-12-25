@@ -1,4 +1,5 @@
 export const metadata = {
+  alternates: { canonical: 'https://www.zkwatcher.top/ai/deepseek' },
   title: 'DeepSeek Guide - Open-Source AI Models from China',
   description: 'DeepSeek tutorials: API usage, open-source model downloads, and V3 vs R1 comparison. A practical guide to DeepSeek AI models.',
   keywords: ['DeepSeek', 'DeepSeek AI', 'open source LLM', 'R1 model', 'V3 model', 'API'],

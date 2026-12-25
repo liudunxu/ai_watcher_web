@@ -1,5 +1,5 @@
 export const metadata = {
-  title: 'Privacy Policy - AIWatcher',
+  title: 'Privacy Policy',
   description: 'AIWatcher Privacy Policy — how we collect, use, and protect your personal information.',
 }
 

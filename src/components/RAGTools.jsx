@@ -84,14 +84,14 @@ export function WebApplicationSchema({ name, description, url, rating }) {
     offers: {
       '@type': 'Offer',
       price: '0',
-      priceCurrency: 'CNY'
+      priceCurrency: 'USD'
     },
     browserRequirements: 'Requires JavaScript',
-    ...(rating && {
+    ...(rating?.value && rating?.count && {
       aggregateRating: {
         '@type': 'AggregateRating',
-        ratingValue: rating.value || '5',
-        ratingCount: rating.count || '100',
+        ratingValue: rating.value,
+        ratingCount: rating.count,
         bestRating: '5',
         worstRating: '1'
       }
@@ -173,6 +173,8 @@ export function PageContentSummary({ title, description, features, category }) {
     description: description,
     primaryImageOfPage: {
       '@type': 'ImageObject',
+      url: 'https://www.zkwatcher.top/logo.png',
+      contentUrl: 'https://www.zkwatcher.top/logo.png',
       caption: title
     },
     breadcrumb: {

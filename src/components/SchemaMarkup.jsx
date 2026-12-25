@@ -7,7 +7,7 @@ export function JsonLd({ data }) {
   return (
     <script
       type="application/ld+json"
-      dangerouslySetInnerHTML={{ __html: JSON.stringify(data) }}
+      dangerouslySetInnerHTML={{ __html: JSON.stringify(data).replace(/</g, '\\u003c') }}
     />
   )
 }
@@ -35,9 +35,6 @@ export function OrganizationSchema() {
     name: 'AIWatcher',
     url: 'https://www.zkwatcher.top',
     logo: 'https://www.zkwatcher.top/logo.png',
-    sameAs: [
-      'https://github.com/openclaw'
-    ],
     contactPoint: {
       '@type': 'ContactPoint',
       email: 'contact@zkwatcher.top',
@@ -60,15 +57,9 @@ export function SoftwareApplicationSchema({ name, description, url, price }) {
     offers: {
       '@type': 'Offer',
       price: price || '0',
-      priceCurrency: 'CNY'
-    },
-    aggregateRating: {
-      '@type': 'AggregateRating',
-      ratingValue: '4.5',
-      ratingCount: '128',
-      bestRating: '5',
-      worstRating: '1'
+      priceCurrency: 'USD'
     }
+    // 不附编造的 aggregateRating（4.5/128）：虚假评分结构化数据会触发 Google spam manual action
   }
 
   return <JsonLd data={schema} />
