@@ -1,4 +1,3 @@
-import { cookies } from 'next/headers'
 import ShareButtons from '../components/ShareButtons'
 import FAQSchema, { homePageFAQs } from '../components/FAQSchema'
 import { CollectionPageSchema, PageContentSummary } from '../components/RAGTools'
@@ -8,9 +7,11 @@ import { getLatestArticles } from '../lib/article'
 import { AdBanner } from '../components/Ads'
 import { t } from '../lib/i18n'
 
+// 首页走 ISR（数据由 unstable_cache 缓存，发布新文章时主动 revalidateTag）
+export const revalidate = 3600
+
 export async function generateMetadata() {
-  const cookieStore = cookies()
-  const locale = cookieStore.get('locale')?.value || 'en'
+  const locale = 'en'
   const isZh = locale === 'zh'
 
   return {
@@ -41,8 +42,7 @@ export async function generateMetadata() {
 }
 
 export default async function Home() {
-  const cookieStore = cookies()
-  const locale = cookieStore.get('locale')?.value || 'en'
+  const locale = 'en'
   const isZh = locale === 'zh'
 
   const toolCategories = [

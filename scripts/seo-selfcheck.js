@@ -648,6 +648,21 @@ assert.equal(isIndexableArticle({ title: 'Fake citations', content: `# T\n\n${'W
 assert.ok(articleQualityIssues({ title: '中文标题', content: goodIndexArticle.content }).includes('non-english'))
 assert.ok(!renderArticleHtml('# T\n\n![x](gen:1').includes('gen:'))
 
+const { firstMarkdownImage } = await import('../src/lib/article.js')
+assert.equal(firstMarkdownImage('# T\n\n![hero](https://cdn.example.com/a.jpg) \n\n![b](https://cdn.example.com/b.jpg)'), 'https://cdn.example.com/a.jpg')
+assert.equal(firstMarkdownImage('# T\n\n![x](gen:1)'), '') // 未替换占位符不当作 og:image
+const heroImgHtml = renderArticleHtml('# T\n\n![a](https://cdn.example.com/a.jpg)\n\n![b](https://cdn.example.com/b.jpg)')
+assert.ok(heroImgHtml.includes('loading="eager"') && heroImgHtml.includes('fetchpriority="high"') && heroImgHtml.includes('width="800"'))
+assert.ok(heroImgHtml.includes('loading="lazy"'))
+const genFigHtml = renderArticleHtml('# T\n\n![robot works on code](https://x.supabase.co/storage/v1/object/public/article-images/a-1.jpg)')
+assert.ok(!/<p>\s*<figure/.test(genFigHtml)) // figure 不嵌在 p 里，输出合法 HTML
+
+// 防性能退化：根布局与公共入口不得再引入 cookies()，locale middleware 不得复活
+const { readFileSync, existsSync } = await import('node:fs')
+assert.ok(!/from ['"]next\/headers['"]/.test(readFileSync(new URL('../src/app/layout.js', import.meta.url), 'utf8')))
+assert.ok(!/from ['"]next\/headers['"]/.test(readFileSync(new URL('../src/app/page.js', import.meta.url), 'utf8')))
+assert.ok(!existsSync(new URL('../middleware.js', import.meta.url)))
+
 const { getMetadata: getBaseMetadata } = await import('../src/lib/i18n.js')
 const rootMeta = getBaseMetadata('en')
 assert.equal(rootMeta.alternates, undefined) // 根 metadata 写死 canonical 会污染所有子页

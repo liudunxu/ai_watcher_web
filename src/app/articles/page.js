@@ -1,37 +1,19 @@
 import Link from 'next/link'
-import { redirect } from 'next/navigation'
 import { getIndexableArticles } from '../../lib/article'
 
-export const dynamic = 'force-dynamic'
+export const revalidate = 3600
 
-const PAGE_SIZE = 50
 const BASE_URL = 'https://www.zkwatcher.top/articles'
 
-export async function generateMetadata({ searchParams }) {
-  const rawPage = Number.parseInt(searchParams?.page || '1', 10)
-  const page = Number.isInteger(rawPage) && rawPage > 0 ? rawPage : 1
-  return {
-    title: page > 1 ? `Latest AI Guides & Tutorials - Page ${page}` : 'Latest AI Guides & Practical Tutorials',
-    description: 'Browse all original, plain-English AI guides and tutorials from AIWatcher — covering ChatGPT, Claude, Gemini, DeepSeek, AI tools, comparisons, and pricing.',
-    alternates: {
-      canonical: page > 1 ? `${BASE_URL}?page=${page}` : BASE_URL,
-    },
-  }
+export const metadata = {
+  title: 'Latest AI Guides & Practical Tutorials',
+  description: 'Browse all original, plain-English AI guides and tutorials from AIWatcher — covering ChatGPT, Claude, Gemini, DeepSeek, AI tools, comparisons, and pricing.',
+  alternates: { canonical: BASE_URL },
 }
 
-export default async function ArticlesArchivePage({ searchParams }) {
-  const rawPage = Number.parseInt(searchParams?.page || '1', 10)
-  const requestedPage = Number.isInteger(rawPage) && rawPage > 0 ? rawPage : 1
+export default async function ArticlesArchivePage() {
+  // 瘦身列表走 unstable_cache（1 小时 TTL + 发布时标签失效），列表正文不重复从 DB 拉取
   const articles = await getIndexableArticles(500)
-  const totalPages = Math.max(1, Math.ceil(articles.length / PAGE_SIZE))
-
-  if (requestedPage > totalPages && articles.length > 0) {
-    redirect(totalPages > 1 ? `${BASE_URL}?page=${totalPages}` : BASE_URL)
-  }
-
-  const page = articles.length ? Math.min(requestedPage, totalPages) : 1
-  const start = (page - 1) * PAGE_SIZE
-  const pageArticles = articles.slice(start, start + PAGE_SIZE)
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 py-12 px-5">
@@ -44,14 +26,14 @@ export default async function ArticlesArchivePage({ searchParams }) {
           </p>
         </header>
 
-        {pageArticles.length === 0 ? (
+        {articles.length === 0 ? (
           <div className="bg-white/5 border border-white/10 rounded-2xl p-8 text-center text-white/70">
             <p className="mb-4">No guides are published right now. Explore our tool directories in the meantime.</p>
             <Link href="/ai" className="text-cyan-300 hover:underline">AI Tools Directory →</Link>
           </div>
         ) : (
           <ul className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {pageArticles.map(article => {
+            {articles.map(article => {
               const href = article.page_path || `/article/${article.article_id}`
               const dateText = article.generated_at
                 ? new Date(article.generated_at).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })
@@ -67,22 +49,6 @@ export default async function ArticlesArchivePage({ searchParams }) {
               )
             })}
           </ul>
-        )}
-
-        {totalPages > 1 && (
-          <nav aria-label="Archive pagination" className="mt-10 flex items-center justify-center gap-6 text-sm">
-            {page > 1 ? (
-              <Link href={page === 2 ? '/articles' : `/articles?page=${page - 1}`} className="px-4 py-2 rounded-lg bg-white/10 text-white hover:bg-white/20">
-                ← Newer guides
-              </Link>
-            ) : <span className="text-white/25 px-4 py-2">← Newer guides</span>}
-            <span className="text-white/50">Page {page} of {totalPages}</span>
-            {page < totalPages ? (
-              <Link href={`/articles?page=${page + 1}`} className="px-4 py-2 rounded-lg bg-white/10 text-white hover:bg-white/20">
-                Older guides →
-              </Link>
-            ) : <span className="text-white/25 px-4 py-2">Older guides →</span>}
-          </nav>
         )}
       </div>
     </div>

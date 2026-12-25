@@ -8,7 +8,7 @@ Next.js 14 + Tailwind CSS 的**英文 AI 站「AIWatcher」**（repo: `ai_watche
 **网址**: https://www.zkwatcher.top
 
 面向 Google/Bing 海外高 CPC 流量：AI 资讯（每日自动生成）、AI 工具目录/提示词/对比/绘画/周报、AI 财经、AI 互动游戏。
-已从中文转型英文（默认 locale=en，middleware 强制）。**勿新增**玄学命理/娱乐/生活工具类页面；中文时代渠道（百度联盟/微信群/知识星球）代码保留但不再投入。
+已从中文转型英文（固定 `locale=en`，无 locale 中间件、根布局不调用 `cookies()`，保证页面可走静态/ISR 边缘缓存）。**勿新增**玄学命理/娱乐/生活工具类页面；中文时代渠道（百度联盟/微信群/知识星球）代码保留但不再投入。
 
 ## 技术栈
 Next.js 14 (App Router) · Tailwind CSS 3.4 · Supabase · Upstash Redis · OpenRouter（免费模型）· Resend（周报，待配 key）· Vercel
@@ -25,7 +25,7 @@ src/
 │   ├── nvidia/ alibaba/ harness/ claude-code-leak/ news/openclaw/ github-rank/  # AI 资讯
 │   ├── chinese-ai/ free-ai-tools/ ai-art-tools/ ai-coding-tools/ ai-assistants/
 │   │   ai-voice-tools/ ai-video-tools/ ai-productivity-tools/ ai-search-tools/  # 9 个 SEO 目录页
-│   ├── article/[keyword]/ # SEO 文章（SSR，isIndexableArticle 决定 noindex）· articles/ # 全部可收录文章分页归档
+│   ├── article/[keyword]/ # SEO 文章（SSR，isIndexableArticle 决定 noindex）· articles/ # 全部可收录文章归档
 │   ├── seo/               # 文章管理后台（noindex，含社媒文案按需生成）
 │   ├── about/ contact/ features/ privacy/ terms/ share/  # 静态页
 │   ├── feed.xml/ sitemap.js robots.txt       # RSS / SEO
@@ -76,9 +76,10 @@ src/
 ## 页面收录与 SEO 防线（改页面必守）
 - **根 `getMetadata()` 不得写死 `canonical`/`hreflang`/`robots`**（曾把 `/ai`、`/maic` 等一堆页 canonical 到首页，并与 404 输出两条冲突 robots）；子页在自身 `metadata.alternates.canonical` 声明自引用 canonical。
 - 文章不存在必须 `notFound()`（HTTP 404），禁止 200 +「Article not found」软 404；`getArticleById` 遇非 PGRST116 数据库故障抛错走 500，不把 DB 抖动伪装成 404。
-- 存量文章收录统一由 `lib/articleQuality.js` 的 `isIndexableArticle` 判定（正文 <300 词、残留/未闭合 `gen:` 占位符、中文标题/正文 CJK>40、无链接 `[1]` 伪引用 -> `noindex, follow` 并移出 sitemap/RSS/首页与相关文章内链）。`/articles` 为全量可收录文章分页归档，新增文章/页面同步 `/nav`、首页、页头页脚、`RelatedTools`、`sitemap`。
+- 存量文章收录统一由 `lib/articleQuality.js` 的 `isIndexableArticle` 判定（正文 <300 词、残留/未闭合 `gen:` 占位符、中文标题/正文 CJK>40、无链接 `[1]` 伪引用 -> `noindex, follow` 并移出 sitemap/RSS/首页与相关文章内链）。`/articles` 为全量可收录文章归档，新增文章/页面同步 `/nav`、首页、页头页脚、`RelatedTools`、`sitemap`。
 - sitemap 静态页不写 `lastModified`（禁止每次请求填 `now`）；只有真实文章 `generated_at` 进 `lastmod`。`hk-predict`/`us-predict` 与主预测页表单高度重复，已设 `noindex, follow` 并移出 sitemap。
 - 结构化数据禁止假评分/假 `sameAs`：logo 用真实存在的 `/logo.png`，`JsonLd` 转义 `<`；财经页保留英文「not investment advice」免责声明。
+- **缓存与速度防线**：根布局与公共页不得重新引入 `cookies()`/`headers()` 或 locale cookie middleware（会把全站打成 `no-store` 动态 SSR，`x-vercel-cache: MISS`）；读公开文章统一走 `lib/article.js` 的 `unstable_cache`（1 小时 TTL + tag `seo-articles`），归档/sitemap/RSS/相关推荐只读瘦身缓存列表，禁止每请求拉 100–500 篇全文；`generateMetadata` 用 `firstMarkdownImage` 直提首图，不再渲染两遍 HTML；`pipeline.js` 发布成功会 `revalidateTag('seo-articles')` + `revalidatePath` 主动刷新缓存。`/articles` 为全量单页归档（不依赖 `searchParams` 以保持 ISR 缓存）。
 
 ## 自动化（Vercel Cron，见 vercel.json）
 - `/api/health` 每日 06:00 UTC：云服务保活 + 报告 `lastCronRun` / `lastCronSummary` / `lastNewsletter`

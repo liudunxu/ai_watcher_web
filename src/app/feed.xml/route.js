@@ -1,6 +1,6 @@
 import { getIndexableArticles } from '../../lib/article'
 
-export const dynamic = 'force-dynamic'
+export const revalidate = 3600
 
 const escapeXml = value => String(value || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 const cdata = value => String(value || '').replace(/\]\]>/g, ']]]]><![CDATA[>')

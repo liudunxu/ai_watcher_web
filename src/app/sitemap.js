@@ -1,7 +1,7 @@
 import { getIndexableArticles } from '../lib/article'
 
-// 动态渲染：实时查 Supabase，只把「可收录」文章放进 sitemap。
-export const dynamic = 'force-dynamic'
+// ISR 缓存 1 小时：新文章发布时 pipeline 会主动 revalidatePath('/sitemap.xml')，爬虫不会每次请求都触发全量查库。
+export const revalidate = 3600
 
 export default async function sitemap() {
   const baseUrl = 'https://www.zkwatcher.top'

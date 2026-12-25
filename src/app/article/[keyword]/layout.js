@@ -1,4 +1,4 @@
-import { getArticleById, renderArticleHtml, firstImage } from '../../../lib/article'
+import { getArticleById, firstMarkdownImage } from '../../../lib/article'
 import { isIndexableArticle } from '../../../lib/articleQuality'
 
 // metadata 放在 [keyword] 段内才能拿到 params；直连 Supabase，避免回环 fetch 多一次函数调用。
@@ -17,7 +17,7 @@ export async function generateMetadata({ params }) {
   const title = article.title
   const description = article.description || 'A plain-English guide from AIWatcher'
   const canonicalUrl = `https://www.zkwatcher.top/article/${encodeURIComponent(articleId)}`
-  const image = firstImage(renderArticleHtml(article.content))
+  const image = firstMarkdownImage(article.content)
   // 存量薄碎片/未闭合占位符/伪引用页允许用户访问与传递链接权重（follow），但不进搜索索引（noindex）。
   const indexable = isIndexableArticle(article)
 

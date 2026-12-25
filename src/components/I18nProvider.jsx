@@ -1,59 +1,29 @@
 'use client'
 
-import { createContext, useContext, useState, useEffect } from 'react'
+import { createContext, useContext } from 'react'
 import { translations } from '../lib/i18n'
 
-const I18nContext = createContext({
-  locale: 'en',
-  t: (key) => key,
-})
+const EN_LOCALE = 'en'
 
-export function I18nProvider({ children, initialLocale = 'en' }) {
-  const [locale, setLocale] = useState(initialLocale)
-
-  useEffect(() => {
-    // Read cookie on client side
-    const match = document.cookie.match(/locale=([^;]+)/)
-    if (match) {
-      setLocale(match[1])
-    }
-  }, [])
-
-  const t = (key) => {
-    const keys = key.split('.')
-    let value = translations[locale] || translations.en
-    
-    for (const k of keys) {
-      if (value && typeof value === 'object' && k in value) {
-        value = value[k]
-      } else {
-        // Fallback to English
-        value = translations.en
-        for (const fk of keys) {
-          if (value && typeof value === 'object' && fk in value) {
-            value = value[fk]
-          } else {
-            return key
-          }
-        }
-        return value
-      }
-    }
-    
-    return value
+function translateEn(key) {
+  const keys = String(key).split('.')
+  let value = translations[EN_LOCALE]
+  for (const k of keys) {
+    if (value && typeof value === 'object' && k in value) value = value[k]
+    else return key
   }
+  return value
+}
 
-  return (
-    <I18nContext.Provider value={{ locale, t }}>
-      {children}
-    </I18nContext.Provider>
-  )
+// 站点已统一为英文站：固定上下文对象不随渲染重建引用，也不读 cookie（避免触发动态渲染与首屏闪烁）
+const EN_VALUE = { locale: EN_LOCALE, t: translateEn }
+
+const I18nContext = createContext(EN_VALUE)
+
+export function I18nProvider({ children }) {
+  return <I18nContext.Provider value={EN_VALUE}>{children}</I18nContext.Provider>
 }
 
 export function useTranslation() {
-  const context = useContext(I18nContext)
-  if (!context) {
-    throw new Error('useTranslation must be used within I18nProvider')
-  }
-  return context
+  return useContext(I18nContext)
 }

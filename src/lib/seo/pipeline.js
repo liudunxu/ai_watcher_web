@@ -5,6 +5,7 @@ import { ensureLeadingH1, resolveArticleTitle } from '../articleTitle.js'
 import { containsCjk } from './intent.js'
 import { pingIndexNow } from '../indexnow.js'
 import { supabase } from '../supabase.js'
+import { revalidatePath, revalidateTag } from 'next/cache.js'
 
 const TABLE_KEYWORDS = 'seo_keywords'
 const TABLE_ARTICLES = 'seo_articles'
@@ -115,6 +116,14 @@ export async function generateAndSaveArticle({ keyword, userContent, targetQuery
       .update({ status: 'done', updated_at: now, generated_at: now, page_path: articlePath, article_id: articleId })
       .eq('keyword', keyword)
     if (kwError) console.error('更新关键词状态失败:', kwError)
+  }
+
+  // 发布/重写成功后主动失效文章数据缓存与 ISR 页面缓存：保证用户与 IndexNow 爬虫立刻拿到新正文，同时日常访问命中缓存
+  try {
+    revalidateTag('seo-articles')
+    for (const p of [articlePath, '/', '/articles', '/sitemap.xml', '/feed.xml']) revalidatePath(p)
+  } catch (e) {
+    console.warn('[Pipeline] 刷新页面缓存失败(忽略):', e?.message)
   }
 
   await pingIndexNow(`https://www.zkwatcher.top${articlePath}`)

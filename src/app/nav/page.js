@@ -1,4 +1,3 @@
-import { cookies } from 'next/headers'
 import Link from 'next/link'
 import { AdBanner } from '../../components/Ads'
 import WechatGroup from '../../components/WechatGroup'
@@ -6,8 +5,7 @@ import { LEADS } from '../../lib/lead'
 import { t } from '../../lib/i18n'
 
 export async function generateMetadata() {
-  const cookieStore = cookies()
-  const locale = cookieStore.get('locale')?.value || 'en'
+  const locale = 'en'
   const isZh = locale === 'zh'
   
   return {
@@ -38,8 +36,7 @@ export async function generateMetadata() {
 }
 
 export default function NavPage() {
-  const cookieStore = cookies()
-  const locale = cookieStore.get('locale')?.value || 'en'
+  const locale = 'en'
   const isZh = locale === 'zh'
 
   const navGroups = [
