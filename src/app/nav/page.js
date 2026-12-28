@@ -67,6 +67,9 @@ export default function NavPage() {
     {
       title: isZh ? '🧭 AI 工具目录' : '🧭 AI Tool Directories',
       items: [
+        { name: isZh ? 'AI工具评测库' : 'AI Tool Reviews & Pricing', url: '/tools', desc: isZh ? '80+ AI 工具价格、优缺点与替代方案' : '80+ AI tools with pricing, pros & cons' },
+        { name: isZh ? '工具两两对比' : 'Tool Comparisons', url: '/compare', desc: isZh ? 'ChatGPT vs Claude、Cursor vs Copilot 等' : 'Side-by-side pricing & feature comparisons' },
+        { name: isZh ? '工具替代品' : 'AI Tool Alternatives', url: '/alternatives', desc: isZh ? '免费/平替 AI 工具替代方案' : 'Best free & paid alternatives by tool' },
         { name: isZh ? '免费AI工具' : 'Free AI Tools', url: '/free-ai-tools', desc: isZh ? '真正免费的 AI 工具精选' : 'Genuinely free AI tools' },
         { name: isZh ? 'AI绘画工具' : 'AI Art Tools', url: '/ai-art-tools', desc: isZh ? 'Midjourney/SD/Flux 等' : 'Midjourney, SD, Flux & more' },
         { name: isZh ? 'AI编程工具' : 'AI Coding Tools', url: '/ai-coding-tools', desc: isZh ? 'Copilot/Cursor/Claude Code' : 'Copilot, Cursor, Claude Code' },

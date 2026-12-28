@@ -1,9 +1,11 @@
 'use client'
 
 import { useState } from 'react'
+import Link from 'next/link'
 import ShareButtons from '../../components/ShareButtons'
 import RelatedTools from '../../components/RelatedTools'
 import { AdBanner } from '../../components/Ads'
+import { COMPARISONS, getToolBySlug } from '../../lib/toolsData'
 
 const MODELS = [
   { id: 'chatgpt', name: 'ChatGPT', org: 'OpenAI', open: 'Closed source', cn: 'Good', free: 'Free tier',
@@ -30,6 +32,10 @@ const ROWS = [
   { key: 'cn', label: 'Chinese Support' },
   { key: 'free', label: 'Free Tier' },
 ]
+
+const POPULAR_COMPARISONS = COMPARISONS.slice(0, 12)
+  .map((c) => ({ slug: c.slug, a: getToolBySlug(c.a), b: getToolBySlug(c.b) }))
+  .filter((item) => item.a && item.b)
 
 export default function AiCompare() {
   const [a, setA] = useState('chatgpt')
@@ -95,6 +101,26 @@ export default function AiCompare() {
           <p>There is no absolute best — only the best fit: for <strong className="text-white/80">writing / long-form</strong>, choose Claude; for <strong className="text-white/80">coding / reasoning</strong>, DeepSeek or ChatGPT; for <strong className="text-white/80">long Chinese documents</strong>, Kimi or Qwen; for <strong className="text-white/80">multimodal</strong>, Gemini; for <strong className="text-white/80">self-hosting</strong>, Llama.</p>
           <p className="text-white/30 text-xs mt-3">⚠️ This page is a general reference. Model capabilities and policies change fast — always check the latest official documentation.</p>
         </div>
+
+        <section className="bg-white/5 border border-white/10 rounded-2xl p-6 mb-6">
+          <h2 className="text-white font-bold text-lg mb-4">Popular side-by-side comparisons</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-5">
+            {POPULAR_COMPARISONS.map(({ slug, a: toolA, b: toolB }) => (
+              <Link
+                key={slug}
+                href={`/compare/${slug}`}
+                className="flex items-center justify-between gap-2 p-3 bg-white/5 hover:bg-white/10 rounded-xl border border-white/10 text-sm text-white font-medium transition-colors"
+              >
+                <span>{toolA.name} vs {toolB.name}</span>
+                <span className="text-white/40 text-xs shrink-0">Compare →</span>
+              </Link>
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-5 text-sm">
+            <Link href="/compare" className="text-cyan-300 hover:underline">All comparisons →</Link>
+            <Link href="/tools" className="text-cyan-300 hover:underline">AI tool reviews →</Link>
+          </div>
+        </section>
 
         <RelatedTools category="ai-compare" />
       </div>

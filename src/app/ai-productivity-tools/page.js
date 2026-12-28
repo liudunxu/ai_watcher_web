@@ -1,55 +1,80 @@
+import { Fragment } from 'react'
+import Link from 'next/link'
+import ToolCard from '../../components/tools/ToolCard'
+import FaqList from '../../components/tools/FaqList'
 import ShareButtons from '../../components/ShareButtons'
 import RelatedTools from '../../components/RelatedTools'
 import { AdBanner } from '../../components/Ads'
-import { toolUrl } from '../../lib/offers'
+import { BreadcrumbSchema } from '../../components/SchemaMarkup'
+import { TOOL_CATEGORIES, getToolsByCategory } from '../../lib/toolsData'
 
-const TOOLS = [
-  { name: 'Notion AI', url: 'https://www.notion.com/product/ai', desc: 'AI built into your workspace: ask questions across all your notes, draft docs and autofill databases.', tags: ['Notes', 'Workspace Q&A'] },
-  { name: 'Microsoft 365 Copilot', url: 'https://www.microsoft.com/microsoft-365/copilot', desc: 'Copilot inside Word, Excel, PowerPoint, Outlook and Teams — draft, analyze and summarize where you already work.', tags: ['Office suite', 'Enterprise'] },
-  { name: 'Gemini for Google Workspace', url: 'https://workspace.google.com/solutions/ai/', desc: 'Help me write in Docs and Gmail, generate tables in Sheets and catch up on Meet calls with Gemini.', tags: ['Google Docs', 'Gmail'] },
-  { name: 'Grammarly', url: 'https://www.grammarly.com', desc: 'Grammar, clarity and tone fixes everywhere you type, plus AI rewriting. Solid free tier.', tags: ['Writing', 'Free tier'] },
-  { name: 'Otter.ai', url: 'https://otter.ai', desc: 'Real-time meeting transcription and summaries for Zoom, Meet and Teams. Has a free tier.', tags: ['Meeting notes', 'Free tier'] },
-  { name: 'Fireflies.ai', url: 'https://fireflies.ai', desc: 'AI meeting recorder that transcribes, summarizes and makes every call searchable across your team.', tags: ['Meeting notes', 'Search'] },
-  { name: 'Motion', url: 'https://www.usemotion.com', desc: 'AI project manager that auto-schedules your tasks into your calendar and reshuffles when plans change.', tags: ['Scheduling', 'Projects'] },
-  { name: 'Reclaim.ai', url: 'https://reclaim.ai', desc: 'Defends focus time, habits and buffer time on your Google Calendar automatically. Free tier available.', tags: ['Calendar', 'Focus time'] },
-  { name: 'Superhuman', url: 'https://superhuman.com', desc: 'The fastest email client, now with AI triage, instant replies and auto-summaries for busy inboxes.', tags: ['Email', 'Speed'] },
-  { name: 'Zapier', url: 'https://zapier.com', desc: 'Connect 7,000+ apps with AI-powered automation; describe a workflow in plain English and Copilot builds it.', tags: ['Automation', 'No-code'] },
-]
+export const revalidate = 86400
+
+const SLUG = 'ai-productivity-tools'
+const FEATURED_ALT_SLUGS = ['notion-ai', 'grammarly', 'jasper']
 
 export default function AiProductivityToolsPage() {
+  const cat = TOOL_CATEGORIES[SLUG]
+  const tools = getToolsByCategory(SLUG)
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-teal-900 to-slate-900 py-8 px-5">
-      <div className="max-w-3xl mx-auto">
-        <header className="text-center mb-8">
-          <h1 className="text-3xl font-black text-white mb-2">📊 Best AI Productivity & Office Tools</h1>
-          <p className="text-white/60">Notion AI, Copilot, Gemini, Otter, Motion and more — work smarter</p>
+    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950 py-10 px-5">
+      <div className="max-w-5xl mx-auto">
+        <nav className="text-sm text-white/50 mb-6 flex flex-wrap items-center gap-2" aria-label="Breadcrumb">
+          <Link href="/" className="hover:text-white">Home</Link>
+          <span>/</span>
+          <Link href="/tools" className="hover:text-white">AI Tools</Link>
+          <span>/</span>
+          <span className="text-white/80">{cat.name}</span>
+        </nav>
+        <BreadcrumbSchema items={[{ name: 'Home', url: '/' }, { name: 'AI Tools', url: '/tools' }, { name: cat.name, url: `/${SLUG}` }]} />
+
+        <header className="mb-8">
+          <h1 className="text-3xl md:text-4xl font-black text-white mb-3">{cat.h1}</h1>
+          <p className="text-white/65 text-lg mb-5">{cat.subtitle} · {tools.length} tools reviewed</p>
+          <div className="flex flex-wrap gap-2 text-xs font-medium">
+            <Link href="/tools" className="px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-cyan-300 hover:bg-white/10">All AI tools hub</Link>
+            <Link href="/compare" className="px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-cyan-300 hover:bg-white/10">Tool comparisons</Link>
+            <Link href="/free-ai-tools" className="px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-emerald-300 hover:bg-white/10">Free AI tools</Link>
+            {FEATURED_ALT_SLUGS.map(s => {
+              const tool = tools.find(t => t.slug === s)
+              return (
+                <Link key={s} href={`/alternatives/${s}`} className="px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-white/70 hover:text-white hover:bg-white/10">
+                  {tool ? `${tool.name} alternatives` : 'Alternatives'}
+                </Link>
+              )
+            })}
+          </div>
         </header>
 
-        <div className="space-y-3 mb-6">
-          {TOOLS.map((t) => (
-            <a key={t.name} href={toolUrl(t.name, t.url)} target="_blank" rel="noopener noreferrer nofollow"
-              className="block bg-white/5 border border-white/10 hover:bg-white/10 hover:border-white/20 rounded-xl p-4 transition-all group">
-              <div className="flex items-center justify-between gap-3 mb-1">
-                <h2 className="text-white font-bold group-hover:text-teal-300 transition-colors">{t.name}</h2>
-                <span className="text-teal-300 text-sm shrink-0">Visit →</span>
-              </div>
-              <p className="text-white/60 text-sm leading-relaxed mb-2">{t.desc}</p>
-              <div className="flex flex-wrap gap-2">
-                {t.tags.map((tag) => <span key={tag} className="px-2 py-0.5 bg-white/10 text-white/50 rounded text-xs">{tag}</span>)}
-              </div>
-            </a>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
+          {tools.map((tool, i) => (
+            <Fragment key={tool.slug}>
+              {i === 8 && tools.length > 10 && (
+                <div className="md:col-span-2"><AdBanner placement="feed" /></div>
+              )}
+              <ToolCard tool={tool} />
+            </Fragment>
           ))}
         </div>
 
-        <AdBanner className="mb-6" />
-        <div className="mb-6"><ShareButtons title="Best AI Productivity & Office Tools" url="/ai-productivity-tools" /></div>
+        <AdBanner placement="banner" className="mb-8" />
 
-        <div className="bg-white/5 border border-white/10 rounded-2xl p-6 mb-6 text-white/60 text-sm leading-relaxed">
-          <h2 className="text-white font-bold mb-2">How to choose</h2>
-          <p>For notes pick Notion AI; for office suites pick Copilot (Microsoft) or Gemini (Google); for meeting notes pick Otter or Fireflies; for calendar automation pick Motion or Reclaim. Need a work summary fast? Try our free <a href="/weekly-report" className="text-teal-300 underline">AI weekly report generator</a>.</p>
+        <div className="mb-6">
+          <ShareButtons title={cat.metaTitle} url={`/${SLUG}`} />
         </div>
 
-        <RelatedTools category="ai-productivity-tools" />
+        <div className="bg-white/5 border border-white/10 rounded-2xl p-6 mb-8 text-white/70 text-sm leading-relaxed">
+          <h2 className="text-white font-bold text-lg mb-2">How to choose AI productivity tools</h2>
+          <p>For notes and workspace search pick Notion AI; for office suites pick Microsoft Copilot or Gemini; for meeting notes pick Otter or Fireflies; for calendar automation pick Motion or Reclaim; for writing polish pick Grammarly. Compare <Link href="/compare/notion-ai-vs-chatgpt" className="text-cyan-300 underline">Notion AI vs ChatGPT</Link> and <Link href="/compare/grammarly-vs-quillbot" className="text-cyan-300 underline">Grammarly vs QuillBot</Link>. Need a work summary fast? Try our free <Link href="/weekly-report" className="text-cyan-300 underline">AI weekly report generator</Link>.</p>
+        </div>
+
+        <section className="mb-8">
+          <h2 className="text-2xl font-bold text-white mb-4">Frequently asked questions</h2>
+          <FaqList faqs={cat.faqs} />
+        </section>
+
+        <RelatedTools category={SLUG} />
       </div>
     </div>
   )

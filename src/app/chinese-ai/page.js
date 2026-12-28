@@ -1,123 +1,88 @@
+import { Fragment } from 'react'
+import Link from 'next/link'
+import ToolCard from '../../components/tools/ToolCard'
+import FaqList from '../../components/tools/FaqList'
 import ShareButtons from '../../components/ShareButtons'
 import RelatedTools from '../../components/RelatedTools'
 import { AdBanner } from '../../components/Ads'
-import { toolUrl } from '../../lib/offers'
+import { BreadcrumbSchema } from '../../components/SchemaMarkup'
+import { TOOL_CATEGORIES, getToolsByCategory } from '../../lib/toolsData'
 
-const TOOLS = [
-  {
-    name: 'DeepSeek',
-    org: 'DeepSeek',
-    url: 'https://www.deepseek.com',
-    desc: 'An open-source AI lab known for strong reasoning and coding models at very low cost. Great for coding, math and logic, with a generous free web app and API.',
-    tags: ['Open weights', 'Coding', 'Reasoning', 'Free tier'],
-  },
-  {
-    name: 'Qwen',
-    org: 'Alibaba Cloud (Qwen)',
-    url: 'https://chat.qwen.ai',
-    desc: 'Alibaba\'s open-source model family, strong at multilingual tasks, coding and long documents. Offers a free chat app and open weights in many sizes.',
-    tags: ['Open weights', 'Multilingual', 'Coding', 'Free tier'],
-  },
-  {
-    name: 'GLM / Z.ai',
-    org: 'Zhipu AI (GLM)',
-    url: 'https://z.ai',
-    desc: 'Zhipu\'s GLM model family, a leading Chinese open-source LLM. Strong at Chinese and English, with open weights and an international chat app.',
-    tags: ['Open weights', 'Chinese + English', 'Agents'],
-  },
-  {
-    name: 'Kimi',
-    org: 'Moonshot AI (Kimi)',
-    url: 'https://kimi.ai',
-    desc: 'An AI assistant famous for very long context, letting you upload and analyze long documents, PDFs and web pages. Great for research and summarization.',
-    tags: ['Long context', 'Document analysis', 'Free tier'],
-  },
-  {
-    name: 'MiniMax',
-    org: 'MiniMax',
-    url: 'https://www.minimaxi.com',
-    desc: 'A multimodal AI company offering text, speech and video models (Hailuo video). Known for high-quality voice and video generation and open models.',
-    tags: ['Multimodal', 'Speech', 'Video', 'Open weights'],
-  },
-  {
-    name: '01.AI (Yi)',
-    org: '01.AI (Yi)',
-    url: 'https://01.ai',
-    desc: 'Founded by Kai-Fu Lee, 01.AI builds the Yi family of open-source models with strong performance in both Chinese and English.',
-    tags: ['Open weights', 'Bilingual'],
-  },
-  {
-    name: 'StepFun',
-    org: 'StepFun',
-    url: 'https://www.stepfun.com',
-    desc: 'A Chinese AI lab building the Step series of models, focused on strong reasoning and multimodal understanding, with open releases.',
-    tags: ['Open weights', 'Multimodal', 'Reasoning'],
-  },
-  {
-    name: 'Baichuan',
-    org: 'Baichuan AI',
-    url: 'https://www.baichuan-ai.com',
-    desc: 'A Chinese AI company building the Baichuan open-source model family, with a focus on medical and general-purpose language models.',
-    tags: ['Open weights', 'Healthcare AI'],
-  },
-  {
-    name: 'Tencent Hunyuan',
-    org: 'Tencent (Hunyuan)',
-    url: 'https://hunyuan.tencent.com',
-    desc: 'Tencent\'s Hunyuan model family, including open-source image and video generation models and a capable multilingual LLM.',
-    tags: ['Open weights', 'Image', 'Video'],
-  },
-  {
-    name: 'InternLM',
-    org: 'Shanghai AI Laboratory (InternLM)',
-    url: 'https://internlm.intern-ai.org.cn',
-    desc: 'An open-source model family from Shanghai AI Laboratory, with strong tool-use, agent and long-context capabilities and fully open training.',
-    tags: ['Open weights', 'Agents', 'Research'],
-  },
-]
+export const revalidate = 86400
+
+const SLUG = 'chinese-ai'
+const FEATURED_ALT_SLUGS = ['deepseek', 'qwen', 'kimi']
 
 export default function ChineseAiPage() {
+  const cat = TOOL_CATEGORIES[SLUG]
+  const tools = getToolsByCategory(SLUG)
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-rose-900 to-slate-900 py-8 px-5">
-      <div className="max-w-3xl mx-auto">
-        <header className="text-center mb-8">
-          <h1 className="text-3xl font-black text-white mb-2">🇨🇳 Chinese Open-Source AI — International Sites</h1>
-          <p className="text-white/60">A directory of Chinese open-source AI projects, with their English sites and what each is good at</p>
+    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950 py-10 px-5">
+      <div className="max-w-5xl mx-auto">
+        <nav className="text-sm text-white/50 mb-6 flex flex-wrap items-center gap-2" aria-label="Breadcrumb">
+          <Link href="/" className="hover:text-white">Home</Link>
+          <span>/</span>
+          <Link href="/tools" className="hover:text-white">AI Tools</Link>
+          <span>/</span>
+          <span className="text-white/80">{cat.name}</span>
+        </nav>
+        <BreadcrumbSchema items={[{ name: 'Home', url: '/' }, { name: 'AI Tools', url: '/tools' }, { name: cat.name, url: `/${SLUG}` }]} />
+
+        <header className="mb-8">
+          <h1 className="text-3xl md:text-4xl font-black text-white mb-3">{cat.h1}</h1>
+          <p className="text-white/65 text-lg mb-5">{cat.subtitle} · {tools.length} tools reviewed</p>
+          <div className="flex flex-wrap gap-2 text-xs font-medium">
+            <Link href="/tools" className="px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-cyan-300 hover:bg-white/10">All AI tools hub</Link>
+            <Link href="/compare" className="px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-cyan-300 hover:bg-white/10">Tool comparisons</Link>
+            <Link href="/ai-compare" className="px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-cyan-300 hover:bg-white/10">Model comparator</Link>
+            {FEATURED_ALT_SLUGS.map(s => {
+              const tool = tools.find(t => t.slug === s)
+              return (
+                <Link key={s} href={`/alternatives/${s}`} className="px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-white/70 hover:text-white hover:bg-white/10">
+                  {tool ? `${tool.name} alternatives` : 'Alternatives'}
+                </Link>
+              )
+            })}
+          </div>
         </header>
 
-        <div className="space-y-4 mb-6">
-          {TOOLS.map((t) => (
-            <a key={t.name} href={toolUrl(t.name, t.url)} target="_blank" rel="noopener noreferrer nofollow"
-              className="block bg-white/5 border border-white/10 hover:bg-white/10 hover:border-white/20 rounded-2xl p-5 transition-all group">
-              <div className="flex items-start justify-between gap-3 mb-2">
-                <div>
-                  <h2 className="text-white font-bold text-lg group-hover:text-rose-300 transition-colors">{t.name}</h2>
-                  <p className="text-white/40 text-xs">{t.org}</p>
-                </div>
-                <span className="text-rose-300 text-sm shrink-0">Visit →</span>
-              </div>
-              <p className="text-white/70 text-sm leading-relaxed mb-3">{t.desc}</p>
-              <div className="flex flex-wrap gap-2">
-                {t.tags.map((tag) => (
-                  <span key={tag} className="px-2 py-0.5 bg-white/10 text-white/50 rounded text-xs">{tag}</span>
-                ))}
-              </div>
-            </a>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
+          {tools.map((tool, i) => (
+            <Fragment key={tool.slug}>
+              {i === 8 && tools.length > 10 && (
+                <div className="md:col-span-2"><AdBanner placement="feed" /></div>
+              )}
+              <ToolCard tool={tool} />
+            </Fragment>
           ))}
         </div>
 
-        <AdBanner className="mb-6" />
+        <AdBanner placement="banner" className="mb-8" />
 
         <div className="mb-6">
-          <ShareButtons title="Chinese Open-Source AI - International Sites Directory" url="/chinese-ai" />
+          <ShareButtons title={cat.metaTitle} url={`/${SLUG}`} />
         </div>
 
-        <div className="bg-white/5 border border-white/10 rounded-2xl p-6 mb-6 text-white/60 text-sm leading-relaxed">
-          <h2 className="text-white font-bold mb-2">Why these matter</h2>
-          <p>Chinese AI labs have open-sourced some of the most capable and cost-effective models available — especially for coding, reasoning and multilingual work. Many offer free web apps and cheap APIs, making them a great addition to your AI toolkit. Model capabilities and terms change fast, so always check each project's official site.</p>
+        <div className="bg-white/5 border border-white/10 rounded-2xl p-6 mb-8 text-white/70 text-sm leading-relaxed space-y-3">
+          <div>
+            <h2 className="text-white font-bold text-lg mb-2">Why open-weight models from China matter</h2>
+            <p>Chinese AI labs have released some of the strongest open-weight models available — especially for coding, reasoning and multilingual work. Many pair free web chat with very low-cost API pricing, making them a practical addition to your toolkit alongside closed frontier models.</p>
+          </div>
+          <div className="pt-3 border-t border-white/10 flex flex-wrap gap-x-5 gap-y-2 text-cyan-300">
+            <Link href="/ai/deepseek" className="underline hover:text-cyan-200">DeepSeek open-weight model guide →</Link>
+            <Link href="/alternatives/qwen" className="underline hover:text-cyan-200">Best Qwen alternatives &amp; competitors →</Link>
+            <Link href="/compare/chatgpt-vs-deepseek" className="underline hover:text-cyan-200">ChatGPT vs DeepSeek →</Link>
+            <Link href="/compare/claude-vs-deepseek" className="underline hover:text-cyan-200">Claude vs DeepSeek →</Link>
+          </div>
         </div>
 
-        <RelatedTools category="chinese-ai" />
+        <section className="mb-8">
+          <h2 className="text-2xl font-bold text-white mb-4">Frequently asked questions</h2>
+          <FaqList faqs={cat.faqs} />
+        </section>
+
+        <RelatedTools category={SLUG} />
       </div>
     </div>
   )

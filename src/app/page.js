@@ -67,6 +67,9 @@ export default async function Home() {
     {
       title: isZh ? '🧭 AI 工具目录' : '🧭 AI Tool Directories',
       tools: [
+        { href: '/tools', emoji: '🧰', name: isZh ? 'AI工具评测库' : 'AI Tool Reviews', desc: isZh ? '80+ 工具价格、优缺点与替代品' : 'Pricing, pros & cons for 80+ tools' },
+        { href: '/compare', emoji: '⚖️', name: isZh ? '工具两两对比' : 'Tool Comparisons', desc: isZh ? '主流 AI 工具同维度对比' : 'Head-to-head pricing & features' },
+        { href: '/alternatives', emoji: '🔁', name: isZh ? '工具替代品' : 'Tool Alternatives', desc: isZh ? '免费/平替方案一站对比' : 'Best free & paid alternatives' },
         { href: '/free-ai-tools', emoji: '🆓', name: isZh ? '免费AI工具' : 'Free AI Tools', desc: isZh ? '真正免费的 AI 工具精选' : 'Genuinely free AI tools' },
         { href: '/ai-art-tools', emoji: '🎨', name: isZh ? 'AI绘画工具' : 'AI Art Tools', desc: isZh ? 'Midjourney/SD/Flux 等' : 'Midjourney, SD, Flux & more' },
         { href: '/ai-coding-tools', emoji: '💻', name: isZh ? 'AI编程工具' : 'AI Coding Tools', desc: isZh ? 'Copilot/Cursor/Claude Code' : 'Copilot, Cursor, Claude Code' },

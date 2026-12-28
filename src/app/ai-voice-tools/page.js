@@ -1,55 +1,86 @@
+import { Fragment } from 'react'
+import Link from 'next/link'
+import ToolCard from '../../components/tools/ToolCard'
+import FaqList from '../../components/tools/FaqList'
 import ShareButtons from '../../components/ShareButtons'
 import RelatedTools from '../../components/RelatedTools'
 import { AdBanner } from '../../components/Ads'
-import { toolUrl } from '../../lib/offers'
+import { BreadcrumbSchema } from '../../components/SchemaMarkup'
+import { TOOL_CATEGORIES, getToolsByCategory } from '../../lib/toolsData'
 
-const TOOLS = [
-  { name: 'ElevenLabs', url: 'https://elevenlabs.io', desc: 'Widely regarded as the most natural AI voice: text-to-speech, voice cloning and dubbing in many languages. Has a free tier.', tags: ['Most natural', 'Voice cloning', 'Free tier'] },
-  { name: 'Murf', url: 'https://murf.ai', desc: 'Studio-quality AI voiceovers for videos, presentations and ads, with a large voice library and fine control over tone.', tags: ['Voiceover', 'Studio'] },
-  { name: 'Play.ht', url: 'https://play.ht', desc: 'Realistic text-to-speech and voice cloning with a wide range of voices and languages, suited to long-form audio.', tags: ['TTS', 'Voice cloning'] },
-  { name: 'Speechify', url: 'https://speechify.com', desc: 'Turns any text into audio so you can listen to articles, PDFs and books. Great for reading on the go.', tags: ['Read aloud', 'Productivity'] },
-  { name: 'Lovo (Genny)', url: 'https://www.lovo.ai', desc: 'AI voiceover and video tool with expressive voices, aimed at creators and marketing teams.', tags: ['Voiceover', 'Creators'] },
-  { name: 'Descript', url: 'https://www.descript.com', desc: 'Edit audio/video by editing text, with "Overdub" voice cloning to fix or generate speech in your own voice.', tags: ['Editing', 'Overdub'] },
-  { name: 'Resemble AI', url: 'https://www.resemble.ai', desc: 'Voice cloning and real-time speech-to-speech, focused on custom voices and localization.', tags: ['Voice cloning', 'Localization'] },
-  { name: 'WellSaid Labs', url: 'https://wellsaidlabs.com', desc: 'High-quality, ethically-sourced AI voices for professional voiceovers and e-learning.', tags: ['Professional', 'E-learning'] },
-  { name: 'Fish Audio', url: 'https://fish.audio', desc: 'Open, fast text-to-speech and voice cloning with a community voice library, popular for multilingual use.', tags: ['Open', 'Multilingual'] },
-  { name: 'Azure AI Speech', url: 'https://azure.microsoft.com/products/ai-services/ai-speech', desc: 'Microsoft\'s enterprise text-to-speech and speech recognition, with many languages and neural voices.', tags: ['Enterprise', 'API'] },
-]
+export const revalidate = 86400
+
+const SLUG = 'ai-voice-tools'
+const FEATURED_ALT_SLUGS = ['elevenlabs', 'murf', 'playht']
 
 export default function AiVoiceToolsPage() {
+  const cat = TOOL_CATEGORIES[SLUG]
+  const tools = getToolsByCategory(SLUG)
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-amber-900 to-slate-900 py-8 px-5">
-      <div className="max-w-3xl mx-auto">
-        <header className="text-center mb-8">
-          <h1 className="text-3xl font-black text-white mb-2">🎙️ Best AI Voice & Dubbing Tools</h1>
-          <p className="text-white/60">ElevenLabs, Murf, Play.ht and more — natural voices, voiceovers and dubbing</p>
+    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950 py-10 px-5">
+      <div className="max-w-5xl mx-auto">
+        <nav className="text-sm text-white/50 mb-6 flex flex-wrap items-center gap-2" aria-label="Breadcrumb">
+          <Link href="/" className="hover:text-white">Home</Link>
+          <span>/</span>
+          <Link href="/tools" className="hover:text-white">AI Tools</Link>
+          <span>/</span>
+          <span className="text-white/80">{cat.name}</span>
+        </nav>
+        <BreadcrumbSchema items={[{ name: 'Home', url: '/' }, { name: 'AI Tools', url: '/tools' }, { name: cat.name, url: `/${SLUG}` }]} />
+
+        <header className="mb-8">
+          <h1 className="text-3xl md:text-4xl font-black text-white mb-3">{cat.h1}</h1>
+          <p className="text-white/65 text-lg mb-5">{cat.subtitle} · {tools.length} tools reviewed</p>
+          <div className="flex flex-wrap gap-2 text-xs font-medium">
+            <Link href="/tools" className="px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-cyan-300 hover:bg-white/10">All AI tools hub</Link>
+            <Link href="/compare" className="px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-cyan-300 hover:bg-white/10">Tool comparisons</Link>
+            <Link href="/free-ai-tools" className="px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-emerald-300 hover:bg-white/10">Free AI tools</Link>
+            {FEATURED_ALT_SLUGS.map(s => {
+              const tool = tools.find(t => t.slug === s)
+              return (
+                <Link key={s} href={`/alternatives/${s}`} className="px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-white/70 hover:text-white hover:bg-white/10">
+                  {tool ? `${tool.name} alternatives` : 'Alternatives'}
+                </Link>
+              )
+            })}
+          </div>
         </header>
 
-        <div className="space-y-3 mb-6">
-          {TOOLS.map((t) => (
-            <a key={t.name} href={toolUrl(t.name, t.url)} target="_blank" rel="noopener noreferrer nofollow"
-              className="block bg-white/5 border border-white/10 hover:bg-white/10 hover:border-white/20 rounded-xl p-4 transition-all group">
-              <div className="flex items-center justify-between gap-3 mb-1">
-                <h2 className="text-white font-bold group-hover:text-amber-300 transition-colors">{t.name}</h2>
-                <span className="text-amber-300 text-sm shrink-0">Visit →</span>
-              </div>
-              <p className="text-white/60 text-sm leading-relaxed mb-2">{t.desc}</p>
-              <div className="flex flex-wrap gap-2">
-                {t.tags.map((tag) => <span key={tag} className="px-2 py-0.5 bg-white/10 text-white/50 rounded text-xs">{tag}</span>)}
-              </div>
-            </a>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
+          {tools.map((tool, i) => (
+            <Fragment key={tool.slug}>
+              {i === 8 && tools.length > 10 && (
+                <div className="md:col-span-2"><AdBanner placement="feed" /></div>
+              )}
+              <ToolCard tool={tool} />
+            </Fragment>
           ))}
         </div>
 
-        <AdBanner className="mb-6" />
-        <div className="mb-6"><ShareButtons title="Best AI Voice & Dubbing Tools" url="/ai-voice-tools" /></div>
+        <AdBanner placement="banner" className="mb-8" />
 
-        <div className="bg-white/5 border border-white/10 rounded-2xl p-6 mb-6 text-white/60 text-sm leading-relaxed">
-          <h2 className="text-white font-bold mb-2">A note on voice cloning</h2>
-          <p>Only clone voices you have the rights to (your own, or with consent). Many platforms require consent for cloning, and misuse can violate their terms and the law. Use these tools responsibly.</p>
+        <div className="mb-6">
+          <ShareButtons title={cat.metaTitle} url={`/${SLUG}`} />
         </div>
 
-        <RelatedTools category="ai-voice-tools" />
+        <div className="bg-white/5 border border-white/10 rounded-2xl p-6 mb-8 text-white/70 text-sm leading-relaxed space-y-3">
+          <div>
+            <h2 className="text-white font-bold text-lg mb-2">How to choose a voice tool</h2>
+            <p>ElevenLabs leads on natural-sounding voices and cloning, Murf and Play.ht are great for studio voiceovers, Speechify shines for reading documents aloud, and Suno or Udio handle music generation. Compare <Link href="/compare/elevenlabs-vs-murf" className="text-cyan-300 underline">ElevenLabs vs Murf</Link> and <Link href="/compare/suno-vs-udio" className="text-cyan-300 underline">Suno vs Udio</Link>.</p>
+          </div>
+          <div className="pt-3 border-t border-white/10">
+            <h3 className="text-white font-semibold mb-1">A note on voice cloning</h3>
+            <p>Only clone voices you have the rights to (your own, or with explicit consent). Many platforms require verified consent for cloning, and misuse can violate their terms and the law. Use these tools responsibly.</p>
+          </div>
+        </div>
+
+        <section className="mb-8">
+          <h2 className="text-2xl font-bold text-white mb-4">Frequently asked questions</h2>
+          <FaqList faqs={cat.faqs} />
+        </section>
+
+        <RelatedTools category={SLUG} />
       </div>
     </div>
   )

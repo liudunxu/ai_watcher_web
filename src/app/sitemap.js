@@ -1,4 +1,5 @@
 import { getIndexableArticles } from '../lib/article'
+import { TOOLS, COMPARISONS } from '../lib/toolsData'
 
 // ISR 缓存 1 小时：新文章发布时 pipeline 会主动 revalidatePath('/sitemap.xml')，爬虫不会每次请求都触发全量查库。
 export const revalidate = 3600
@@ -10,6 +11,9 @@ export default async function sitemap() {
   const staticPaths = [
     { path: '', changeFrequency: 'daily', priority: 1.0 },
     { path: '/articles', changeFrequency: 'daily', priority: 0.9 },
+    { path: '/tools', changeFrequency: 'weekly', priority: 0.9 },
+    { path: '/compare', changeFrequency: 'weekly', priority: 0.9 },
+    { path: '/alternatives', changeFrequency: 'weekly', priority: 0.85 },
     { path: '/nav', changeFrequency: 'weekly', priority: 0.8 },
     { path: '/ai', changeFrequency: 'weekly', priority: 0.8 },
     { path: '/ai/deepseek', changeFrequency: 'weekly', priority: 0.7 },
@@ -71,8 +75,26 @@ export default async function sitemap() {
     console.error('Sitemap: 获取文章列表失败', error)
   }
 
+  const pseoPages = [
+    ...TOOLS.map(tool => ({
+      url: `${baseUrl}/tools/${tool.slug}`,
+      changeFrequency: 'weekly',
+      priority: 0.8,
+    })),
+    ...COMPARISONS.map(c => ({
+      url: `${baseUrl}/compare/${c.slug}`,
+      changeFrequency: 'weekly',
+      priority: 0.8,
+    })),
+    ...TOOLS.map(tool => ({
+      url: `${baseUrl}/alternatives/${tool.slug}`,
+      changeFrequency: 'weekly',
+      priority: 0.75,
+    })),
+  ]
+
   const seen = new Set()
-  return [...staticPages, ...articlePages].filter(entry => {
+  return [...staticPages, ...pseoPages, ...articlePages].filter(entry => {
     if (!entry.url || seen.has(entry.url)) return false
     seen.add(entry.url)
     return true

@@ -81,8 +81,32 @@ export function getOffer(id) {
  */
 export const TOOL_AFFILIATE = {
   // 'Runway': 'https://runwayml.com/?via=your-id',
+  // 也可以按 slug 配：'runway': 'https://runwayml.com/?via=your-id'
+}
+
+function findAffiliateUrl(name, slug) {
+  if (!name && !slug) return ''
+  if (slug && TOOL_AFFILIATE[slug]) return TOOL_AFFILIATE[slug]
+  if (name && TOOL_AFFILIATE[name]) return TOOL_AFFILIATE[name]
+  const lowerName = String(name || '').toLowerCase()
+  const key = Object.keys(TOOL_AFFILIATE).find(k => k.toLowerCase() === lowerName)
+  return key ? TOOL_AFFILIATE[key] : ''
+}
+
+/** 工具卡片/详情页的出站链接：有返佣覆盖走返佣并标 rel="sponsored"，否则跳官网。 */
+export function getToolOutbound(nameOrTool, fallbackUrl) {
+  const tool = nameOrTool && typeof nameOrTool === 'object' ? nameOrTool : null
+  const name = tool ? tool.name : nameOrTool
+  const slug = tool ? tool.slug : undefined
+  const fallback = tool ? (tool.website || fallbackUrl) : fallbackUrl
+  const affiliateUrl = findAffiliateUrl(name, slug)
+  return {
+    url: affiliateUrl || fallback || '',
+    isAffiliate: Boolean(affiliateUrl),
+    rel: affiliateUrl ? 'noopener noreferrer nofollow sponsored' : 'noopener noreferrer',
+  }
 }
 
 export function toolUrl(name, fallbackUrl) {
-  return TOOL_AFFILIATE[name] || fallbackUrl
+  return findAffiliateUrl(name) || fallbackUrl
 }

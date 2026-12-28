@@ -1,55 +1,80 @@
+import { Fragment } from 'react'
+import Link from 'next/link'
+import ToolCard from '../../components/tools/ToolCard'
+import FaqList from '../../components/tools/FaqList'
 import ShareButtons from '../../components/ShareButtons'
 import RelatedTools from '../../components/RelatedTools'
 import { AdBanner } from '../../components/Ads'
-import { toolUrl } from '../../lib/offers'
+import { BreadcrumbSchema } from '../../components/SchemaMarkup'
+import { TOOL_CATEGORIES, getToolsByCategory } from '../../lib/toolsData'
 
-const TOOLS = [
-  { name: 'Perplexity', url: 'https://www.perplexity.ai', desc: 'The leading answer engine: every claim backed by citations, with Deep Research for multi-step reports. Free tier.', tags: ['Citations', 'Research'] },
-  { name: 'ChatGPT Search', url: 'https://chatgpt.com', desc: 'Live web search inside ChatGPT with source links and natural follow-up questions. Available on the free plan.', tags: ['Conversational', 'Free tier'] },
-  { name: 'Google AI Mode / Gemini', url: 'https://gemini.google.com', desc: 'Google\'s conversational search powered by Gemini, plus AI Overviews right in regular Google Search.', tags: ['Google', 'AI Overviews'] },
-  { name: 'Microsoft Copilot (Bing)', url: 'https://www.bing.com/chat', desc: 'Free GPT-powered search and chat with citations, image understanding and voice. No subscription needed.', tags: ['Free', 'GPT-powered'] },
-  { name: 'You.com', url: 'https://you.com', desc: 'AI search with Research, Create and Code modes, plus privacy options and custom agents.', tags: ['Modes', 'Privacy'] },
-  { name: 'Phind', url: 'https://www.phind.com', desc: 'The developer-focused answer engine: coding answers with runnable examples and sources. Great for debugging.', tags: ['Developers', 'Code'] },
-  { name: 'Exa', url: 'https://exa.ai', desc: 'A search API built for AI agents — semantic web search and clean content retrieval for RAG pipelines.', tags: ['API', 'For agents'] },
-  { name: 'Andi', url: 'https://andisearch.com', desc: 'Ad-free conversational search that explains answers instead of just listing links. Free to use.', tags: ['Ad-free', 'Free'] },
-  { name: 'Kagi', url: 'https://kagi.com', desc: 'Paid, ad-free, privacy-first search with AI summaries (FastGPT) and highly customizable results.', tags: ['Privacy', 'No ads'] },
-  { name: 'Genspark', url: 'https://www.genspark.ai', desc: 'AI agent search that generates custom "Sparkpages" — mini research reports assembled from multiple sources.', tags: ['AI agent', 'Reports'] },
-]
+export const revalidate = 86400
+
+const SLUG = 'ai-search-tools'
+const FEATURED_ALT_SLUGS = ['perplexity', 'chatgpt', 'youcom']
 
 export default function AiSearchToolsPage() {
+  const cat = TOOL_CATEGORIES[SLUG]
+  const tools = getToolsByCategory(SLUG)
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-sky-900 to-slate-900 py-8 px-5">
-      <div className="max-w-3xl mx-auto">
-        <header className="text-center mb-8">
-          <h1 className="text-3xl font-black text-white mb-2">🔎 Best AI Search Engines</h1>
-          <p className="text-white/60">Perplexity, ChatGPT Search, Phind, Kagi and more — answers with sources</p>
+    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950 py-10 px-5">
+      <div className="max-w-5xl mx-auto">
+        <nav className="text-sm text-white/50 mb-6 flex flex-wrap items-center gap-2" aria-label="Breadcrumb">
+          <Link href="/" className="hover:text-white">Home</Link>
+          <span>/</span>
+          <Link href="/tools" className="hover:text-white">AI Tools</Link>
+          <span>/</span>
+          <span className="text-white/80">{cat.name}</span>
+        </nav>
+        <BreadcrumbSchema items={[{ name: 'Home', url: '/' }, { name: 'AI Tools', url: '/tools' }, { name: cat.name, url: `/${SLUG}` }]} />
+
+        <header className="mb-8">
+          <h1 className="text-3xl md:text-4xl font-black text-white mb-3">{cat.h1}</h1>
+          <p className="text-white/65 text-lg mb-5">{cat.subtitle} · {tools.length} tools reviewed</p>
+          <div className="flex flex-wrap gap-2 text-xs font-medium">
+            <Link href="/tools" className="px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-cyan-300 hover:bg-white/10">All AI tools hub</Link>
+            <Link href="/compare" className="px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-cyan-300 hover:bg-white/10">Tool comparisons</Link>
+            <Link href="/free-ai-tools" className="px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-emerald-300 hover:bg-white/10">Free AI tools</Link>
+            {FEATURED_ALT_SLUGS.map(s => {
+              const tool = tools.find(t => t.slug === s)
+              return (
+                <Link key={s} href={`/alternatives/${s}`} className="px-3 py-2 rounded-lg bg-white/5 border border-white/10 text-white/70 hover:text-white hover:bg-white/10">
+                  {tool ? `${tool.name} alternatives` : 'Alternatives'}
+                </Link>
+              )
+            })}
+          </div>
         </header>
 
-        <div className="space-y-3 mb-6">
-          {TOOLS.map((t) => (
-            <a key={t.name} href={toolUrl(t.name, t.url)} target="_blank" rel="noopener noreferrer nofollow"
-              className="block bg-white/5 border border-white/10 hover:bg-white/10 hover:border-white/20 rounded-xl p-4 transition-all group">
-              <div className="flex items-center justify-between gap-3 mb-1">
-                <h2 className="text-white font-bold group-hover:text-sky-300 transition-colors">{t.name}</h2>
-                <span className="text-sky-300 text-sm shrink-0">Visit →</span>
-              </div>
-              <p className="text-white/60 text-sm leading-relaxed mb-2">{t.desc}</p>
-              <div className="flex flex-wrap gap-2">
-                {t.tags.map((tag) => <span key={tag} className="px-2 py-0.5 bg-white/10 text-white/50 rounded text-xs">{tag}</span>)}
-              </div>
-            </a>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
+          {tools.map((tool, i) => (
+            <Fragment key={tool.slug}>
+              {i === 8 && tools.length > 10 && (
+                <div className="md:col-span-2"><AdBanner placement="feed" /></div>
+              )}
+              <ToolCard tool={tool} />
+            </Fragment>
           ))}
         </div>
 
-        <AdBanner className="mb-6" />
-        <div className="mb-6"><ShareButtons title="Best AI Search Engines" url="/ai-search-tools" /></div>
+        <AdBanner placement="banner" className="mb-8" />
 
-        <div className="bg-white/5 border border-white/10 rounded-2xl p-6 mb-6 text-white/60 text-sm leading-relaxed">
-          <h2 className="text-white font-bold mb-2">How to choose</h2>
-          <p>For everyday research pick Perplexity or ChatGPT Search; for a free option pick Bing Copilot; for coding questions pick Phind; for privacy and zero ads pick Kagi or Andi. New to Perplexity? Read our <a href="/ai/perplexity" className="text-sky-300 underline">Perplexity guide</a>, or compare models in <a href="/ai-compare" className="text-sky-300 underline">AI Compare</a>.</p>
+        <div className="mb-6">
+          <ShareButtons title={cat.metaTitle} url={`/${SLUG}`} />
         </div>
 
-        <RelatedTools category="ai-search-tools" />
+        <div className="bg-white/5 border border-white/10 rounded-2xl p-6 mb-8 text-white/70 text-sm leading-relaxed">
+          <h2 className="text-white font-bold text-lg mb-2">How to choose an AI search engine</h2>
+          <p>For everyday cited research pick Perplexity or ChatGPT Search; for a free option built into the browser pick Microsoft Copilot; for coding questions try Phind; for privacy and zero ads look at Kagi or Andi. Read our <Link href="/ai/perplexity" className="text-cyan-300 underline">Perplexity guide</Link> or compare <Link href="/compare/perplexity-vs-chatgpt" className="text-cyan-300 underline">Perplexity vs ChatGPT</Link> and <Link href="/compare/perplexity-vs-gemini" className="text-cyan-300 underline">Perplexity vs Gemini</Link>.</p>
+        </div>
+
+        <section className="mb-8">
+          <h2 className="text-2xl font-bold text-white mb-4">Frequently asked questions</h2>
+          <FaqList faqs={cat.faqs} />
+        </section>
+
+        <RelatedTools category={SLUG} />
       </div>
     </div>
   )

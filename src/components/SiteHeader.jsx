@@ -32,6 +32,9 @@ function SiteHeader() {
     {
       name: isZh ? '工具目录' : 'Directories',
       children: [
+        { name: isZh ? 'AI工具评测库' : 'AI Tool Reviews', url: '/tools' },
+        { name: isZh ? '工具两两对比' : 'Tool Comparisons', url: '/compare' },
+        { name: isZh ? '工具替代品' : 'Tool Alternatives', url: '/alternatives' },
         { name: isZh ? '免费AI工具' : 'Free AI Tools', url: '/free-ai-tools' },
         { name: isZh ? 'AI绘画工具' : 'AI Art Tools', url: '/ai-art-tools' },
         { name: isZh ? 'AI编程工具' : 'AI Coding Tools', url: '/ai-coding-tools' },
