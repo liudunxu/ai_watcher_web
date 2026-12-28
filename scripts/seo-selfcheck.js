@@ -277,6 +277,8 @@ const minimaxKeys = []
 let failOpenRouter = false
 let truncatedOpenRouter = false
 let deepseekEmptyOnce = false
+let deepseekEmptyLengthOnce = false
+const fallbackBodies = []
 const truncatedArticle = '# T\n\nIntro paragraph that stops mid sentence'
 const tavilyQueries = []
 let completionPrompt = ''
@@ -320,11 +322,18 @@ globalThis.fetch = async (input, init) => {
   }
   if (url === 'https://api.deepseek.com/chat/completions') {
     deepseekKeys.push(new Headers(init?.headers).get('authorization')?.replace('Bearer ', ''))
-    const promptText = JSON.parse(init.body).messages[0].content
+    const requestBody = JSON.parse(init.body)
+    fallbackBodies.push(requestBody)
+    const promptText = requestBody.messages[0].content
     let content = qualityArticle
+    let finishReason = 'stop'
     if (deepseekEmptyOnce) {
       deepseekEmptyOnce = false
       content = '' // 模拟推理型模型偶发的空返回
+    } else if (deepseekEmptyLengthOnce) {
+      deepseekEmptyLengthOnce = false
+      content = ''
+      finishReason = 'length' // 模拟思考烧光 max_tokens 后的空返回
     } else if (promptText.includes('social media copywriter')) {
       content = JSON.stringify({
         x: 'DeepSeek X post https://www.zkwatcher.top/article/x',
@@ -337,11 +346,12 @@ globalThis.fetch = async (input, init) => {
     }
     return Response.json({
       id: 'chatcmpl-deepseek', object: 'chat.completion', created: 0, model: 'deepseek-flash',
-      choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }],
+      choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: finishReason }],
     })
   }
   if (url === 'https://api.minimax.io/v1/chat/completions') {
     minimaxKeys.push(new Headers(init?.headers).get('authorization')?.replace('Bearer ', ''))
+    fallbackBodies.push(JSON.parse(init.body))
     return Response.json({
       id: 'chatcmpl-minimax', object: 'chat.completion', created: 0, model: 'DeepSeek-Flash',
       choices: [{ index: 0, message: { role: 'assistant', content: qualityArticle }, finish_reason: 'stop' }],
@@ -456,6 +466,20 @@ try {
   const beforeRetry = deepseekKeys.length
   assert.equal(await generateSEOArticle('retry on empty'), qualityArticle)
   assert.equal(deepseekKeys.length, beforeRetry + 2) // 第一次空内容，第二次成功
+  // 付费兜底必须显式关闭 thinking：否则 DeepSeek-Flash 默认 high 推理会烧光 max_tokens 只回空 content
+  assert.ok(fallbackBodies.length > 0)
+  for (const body of fallbackBodies) {
+    assert.equal(body.thinking?.type, 'disabled')
+    assert.equal(body.reasoning_effort, 'none')
+  }
+  assert.equal(fallbackBodies.at(-1).max_tokens, 4096)
+  // finish_reason=length 的空返回单独标注原因并触发整链重试
+  deepseekEmptyLengthOnce = true
+  failOpenRouter = true
+  resetRunState()
+  assert.equal(await generateSEOArticle('retry on length-empty'), qualityArticle)
+  assert.equal(getModelRunStats().fail['deepseek/deepseek-flash'], 1)
+  assert.equal(getModelRunStats().err['deepseek/deepseek-flash'], 'empty content (finish_reason=length)')
   failOpenRouter = false
 
   // MiniMax 兜底优先于 DeepSeek：配了 MINIMAX_API_KEY 就先用 MiniMax 托管的 DeepSeek-Flash

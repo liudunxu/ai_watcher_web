@@ -274,11 +274,16 @@ export async function callFallback(prompt, maxTokens, { validate } = {}) {
           model: provider.model,
           messages: [{ role: 'user', content: prompt }],
           max_tokens: maxTokens,
+          // DeepSeek-Flash 默认 thinking=high，思考 token 计入 max_tokens，长文提示词下会烧光额度只回空 content；
+          // 两家平台均支持 thinking.type=disabled / reasoning_effort=none 关闭思考（非思考模式写 600-900 词足够）
+          thinking: { type: 'disabled' },
+          reasoning_effort: 'none',
         }))
         const choice = completion.choices?.[0]
-        const text = choice?.message?.content
+        const text = choice?.message?.content?.trim()
         // 截断（finish_reason=length）或调用方校验不通过（半截正文/低于发布底线）都按失败处理，绝不返回半截内容
-        const reason = !text ? 'empty content'
+        const reason = !text
+          ? (choice?.finish_reason === 'length' ? 'empty content (finish_reason=length)' : 'empty content')
           : choice?.finish_reason === 'length' ? 'truncated (finish_reason=length)'
           : validate ? validate(text) : null
         if (reason) {
@@ -478,7 +483,7 @@ export async function generateSEOArticle(keyword, userContent, { targetQuery = '
   const prompt = buildGeneratePrompt(keyword, userContent, research, focus, intent, { kind })
   // 给付费兜底/配图/评审/落库预留 75s：剩余时间不够时免费尝试预算缩到 0（直接走兜底），避免函数被平台强杀
   const freeBudgetMs = Math.min(CALL_BUDGET_MS, Math.max((remainingMs ?? Infinity) - 75_000, 0))
-  const text = await callOpenRouter(prompt, 3000, { minWords: MIN_ARTICLE_WORDS, budgetMs: freeBudgetMs })
+  const text = await callOpenRouter(prompt, 4096, { minWords: MIN_ARTICLE_WORDS, budgetMs: freeBudgetMs })
   if (text) return text
   throw new Error('OpenRouter 未返回文章内容')
 }
