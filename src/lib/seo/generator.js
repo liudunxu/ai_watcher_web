@@ -483,7 +483,7 @@ export async function generateSEOArticle(keyword, userContent, { targetQuery = '
   const prompt = buildGeneratePrompt(keyword, userContent, research, focus, intent, { kind })
   // 给付费兜底/配图/评审/落库预留 75s：剩余时间不够时免费尝试预算缩到 0（直接走兜底），避免函数被平台强杀
   const freeBudgetMs = Math.min(CALL_BUDGET_MS, Math.max((remainingMs ?? Infinity) - 75_000, 0))
-  const text = await callOpenRouter(prompt, 4096, { minWords: MIN_ARTICLE_WORDS, budgetMs: freeBudgetMs })
+  const text = await callOpenRouter(prompt, 6144, { minWords: MIN_ARTICLE_WORDS, budgetMs: freeBudgetMs })
   if (text) return text
   throw new Error('OpenRouter 未返回文章内容')
 }
@@ -581,6 +581,7 @@ ${commercialSection}
 - Every specific product/model name, version, parameter count, benchmark score, percentage, price, plan limit, release date, and quote must appear in the Source material or Web research above. Never invent a new product name or combine facts from unrelated topics into one product.
 - If a detail is not in the supplied sources, omit it or say plainly that it has not been disclosed.
 - Never write bare numeric citations like [1] or [2]. Cite sources only as inline markdown links [publisher name](exact URL) using 1-4 URLs actually supplied in Source material or Web research (prefer direct publisher URLs over news.google.com redirect URLs). Never invent a URL.
+- Naturally weave 2-3 internal markdown links to these pages where relevant (e.g. [our AI coding tools guide](/ai-coding-tools) or [ChatGPT alternatives](/alternatives/chatgpt)), never invent other internal URLs, and keep external citations separate. Choose ONLY from: /tools, /compare, /free-ai-tools, /ai-assistants, /ai-coding-tools, /ai-art-tools, /ai-video-tools, /ai-voice-tools, /ai-search-tools, /ai-productivity-tools, /chinese-ai, /prompt, /prompt-generator, or a specific tool page such as /tools/chatgpt, /tools/claude, /tools/cursor, /tools/midjourney, /tools/perplexity, /tools/elevenlabs, /tools/runway, /tools/notion-ai or its matching /alternatives/<slug> page (e.g. /alternatives/chatgpt, /alternatives/claude). Never guess a slug you are unsure of.
 
 ## SEO
 1. Length: 600-900 words of body text. Hard requirement: every body section is at least 150 words. Do not stop early, summarize, or cut sections short.

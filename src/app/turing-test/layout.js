@@ -1,5 +1,3 @@
-import FAQSchema from '../../components/FAQSchema'
-
 export const metadata = {
   title: 'Turing Test Challenge - Can You Tell AI from Human?',
   description: 'A fun Turing Test game: each round shows two paragraphs — one AI-style, one human. Can you tell them apart? Test your radar for AI writing. Free and shareable.',
@@ -14,16 +12,6 @@ export const metadata = {
   alternates: { canonical: 'https://www.zkwatcher.top/turing-test' },
 }
 
-const faqs = [
-  { question: 'What is the Turing Test?', answer: 'Proposed by Alan Turing: if a machine\'s responses cannot be reliably distinguished from a human\'s, it can be said to exhibit intelligence. This game is a fun, simplified version of that idea.' },
-  { question: 'What does AI-written text look like?', answer: 'AI text is often more polished, formulaic, and comprehensive but vague; human writing tends to be more casual, with specific details and emotion. These are tendencies, not absolute rules.' },
-]
-
 export default function Layout({ children }) {
-  return (
-    <>
-      <FAQSchema faqs={faqs} />
-      {children}
-    </>
-  )
+  return children
 }

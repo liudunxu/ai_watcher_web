@@ -19,13 +19,17 @@ const DIRECTORIES = [
   { href: '/chinese-ai', emoji: '🇨🇳', name: 'Chinese Open-Source AI', match: /\b(deepseek|qwen|glm|kimi|zhipu|moonshot|ernie|baidu)\b/i },
   { href: '/llm-leaderboard', emoji: '🏆', name: 'LLM Leaderboard', match: /\b(llm|large language model|benchmark|leaderboard)\b/i },
   { href: '/free-ai-tools', emoji: '🆓', name: 'Free AI Tools', match: /\bfree\b/i },
+  { href: '/prompt-generator', emoji: '⚡', name: 'AI Prompt Generator', match: /\b(prompt generator|prompt engineering|prompt templates?)\b/i },
+  { href: '/draw-prompts', emoji: '✍️', name: 'AI Art Prompts', match: /\b(art prompts?|image prompts?|midjourney prompts?|drawing prompts?)\b/i },
+  { href: '/weekly-report', emoji: '📝', name: 'AI Weekly Report Generator', match: /\b(weekly reports?|status reports?|work reports?)\b/i },
+  { href: '/compare', emoji: '🔀', name: 'Side-by-Side Tool Comparisons', match: /\b(alternatives?|head[- ]to[- ]head|side by side)\b/i },
   { href: '/prompt', emoji: '💬', name: 'Prompt Library', match: /\bprompts?\b/i },
 ]
 
 const FALLBACK = [
-  { href: '/ai', emoji: '🤖', name: 'AI Tools Directory' },
+  { href: '/tools', emoji: '🧰', name: 'AI Tool Reviews' },
+  { href: '/compare', emoji: '⚖️', name: 'Tool Comparisons' },
   { href: '/free-ai-tools', emoji: '🆓', name: 'Free AI Tools' },
-  { href: '/ai-compare', emoji: '⚖️', name: 'AI Model Comparison' },
 ]
 
 /**

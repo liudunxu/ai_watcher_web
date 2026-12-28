@@ -472,7 +472,7 @@ try {
     assert.equal(body.thinking?.type, 'disabled')
     assert.equal(body.reasoning_effort, 'none')
   }
-  assert.equal(fallbackBodies.at(-1).max_tokens, 4096)
+  assert.equal(fallbackBodies.at(-1).max_tokens, 6144)
   // finish_reason=length 的空返回单独标注原因并触发整链重试
   deepseekEmptyLengthOnce = true
   failOpenRouter = true
@@ -1054,6 +1054,61 @@ await savePuzzle(puzzleRedis, { ...daily, date: '2026-12-17' })
 assert.equal(puzzleValues.get('decision:daily:2026-12-18').options.ex, 90 * 86400)
 assert.equal((await loadPuzzle(puzzleRedis, '2026-12-18')).best, puzzle.best)
 assert.deepEqual((await loadRecentPuzzles(puzzleRedis, '2026-12-18')).map(record => record.date), ['2026-12-18', '2026-12-17'])
+
+// pSEO 工具库、出站返佣链接、文章内链/TOC 注入自检
+const {
+  TOOLS, TOOL_CATEGORIES, COMPARISONS, CATEGORY_SLUGS,
+  getToolBySlug, getToolsByCategory, getAlternativesForTool, buildToolFaqs,
+} = await import('../src/lib/toolsData.js')
+assert.ok(TOOLS.length >= 60)
+assert.equal(new Set(TOOLS.map(t => t.slug)).size, TOOLS.length)
+for (const tool of TOOLS) {
+  assert.ok(!/[\u4e00-\u9fff]/.test(tool.name + tool.tagline + tool.overview), `non-English tool copy: ${tool.slug}`)
+  assert.ok(/^https:\/\//.test(tool.website))
+  assert.ok(tool.categories.every(c => CATEGORY_SLUGS.includes(c)))
+  assert.ok(tool.pros.length >= 3 && tool.cons.length >= 3 && tool.features.length >= 3)
+  assert.equal(buildToolFaqs(tool).length, 3)
+}
+for (const slug of Object.keys(TOOL_CATEGORIES)) {
+  assert.ok(getToolsByCategory(slug).length >= 5, `empty category ${slug}`)
+  assert.ok(TOOL_CATEGORIES[slug].faqs.length >= 2)
+}
+assert.equal(new Set(COMPARISONS.map(c => c.slug)).size, COMPARISONS.length)
+for (const c of COMPARISONS) {
+  assert.ok(getToolBySlug(c.a) && getToolBySlug(c.b) && c.a !== c.b)
+}
+for (const t of getAlternativesForTool('chatgpt', 6)) assert.ok(t.slug !== 'chatgpt')
+
+const { getToolOutbound, TOOL_AFFILIATE: TOOL_AFFILIATE_MAP } = await import('../src/lib/offers.js')
+const plainOutbound = getToolOutbound(getToolBySlug('chatgpt'))
+assert.equal(plainOutbound.url, 'https://chatgpt.com')
+assert.equal(plainOutbound.isAffiliate, false)
+assert.ok(!plainOutbound.rel.includes('sponsored'))
+TOOL_AFFILIATE_MAP['ChatGPT'] = 'https://example.com/ref-chatgpt'
+try {
+  const affOutbound = getToolOutbound(getToolBySlug('chatgpt'))
+  assert.equal(affOutbound.url, 'https://example.com/ref-chatgpt')
+  assert.equal(affOutbound.isAffiliate, true)
+  assert.ok(affOutbound.rel.includes('sponsored'))
+} finally {
+  delete TOOL_AFFILIATE_MAP['ChatGPT']
+}
+
+const { enhanceArticleHtml } = await import('../src/lib/articleSeo.js')
+const sampleHtml = '<h1>Title</h1><p>People compare ChatGPT and Claude today.</p><h2>1. Intro &amp; Setup</h2><p>Use Cursor for code and <a href="/x">ChatGPT</a> or <code>ChatGPT</code>.</p><h2>2. Details</h2><p>More text here.</p><h2>3. Wrap up</h2><p>End.</p>'
+const enhanced = enhanceArticleHtml(sampleHtml, { keyword: 'best AI tools ChatGPT' })
+assert.equal(enhanced.toc.length, 3)
+assert.ok(enhanced.html.includes('id="1-intro-setup"'))
+assert.equal(enhanced.parts[0] + enhanced.parts[1], enhanced.html)
+assert.ok(enhanced.parts[1].length > 0)
+assert.ok(enhanced.html.includes('href="/tools/chatgpt"'))
+assert.ok(enhanced.html.includes('href="/tools/cursor"'))
+assert.ok(enhanced.html.includes('<a href="/x">ChatGPT</a>'))
+assert.ok(enhanced.html.includes('<code>ChatGPT</code>'))
+assert.ok(Array.isArray(enhanced.matchedTools) && enhanced.matchedTools.length > 0)
+
+const { relatedDirectories } = await import('../src/lib/articleLinks.js')
+assert.ok(relatedDirectories('unknown gibberish topic').some(d => d.href === '/tools' || d.href === '/compare'))
 
 for (const name of storageEnvNames) {
   if (originalStorageEnv[name] === undefined) delete process.env[name]

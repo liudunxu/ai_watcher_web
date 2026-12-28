@@ -1,6 +1,5 @@
 import Link from 'next/link'
 import { AdBanner } from '../../components/Ads'
-import FAQSchema from '../../components/FAQSchema'
 
 const features = [
   {
@@ -52,20 +51,6 @@ const techStack = [
   'shadcn/ui',
 ]
 
-const maicFAQs = [
-  {
-    question: 'What is OpenMAIC?',
-    answer: 'OpenMAIC is an open-source AI interactive classroom platform from Tsinghua University. It turns a PDF or a topic into a multi-agent immersive learning experience in one click.',
-  },
-  {
-    question: 'Is OpenMAIC free?',
-    answer: 'Yes. OpenMAIC is free and open source under the MIT license — anyone can use and deploy it at no cost.',
-  },
-  {
-    question: 'Do I need coding skills?',
-    answer: 'Not at all! Use it online at open.maic.chat, or generate classrooms through OpenClaw on Feishu, WeChat, and other platforms.',
-  },
-]
 
 export const metadata = {
   alternates: { canonical: 'https://www.zkwatcher.top/maic' },
@@ -85,7 +70,6 @@ export const metadata = {
 export default function MaicPage() {
   return (
     <>
-      <FAQSchema faqs={maicFAQs} />
       <div className="min-h-screen bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900 py-8 px-5">
         <div className="max-w-4xl mx-auto">
           {/* 头部 */}

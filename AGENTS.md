@@ -24,14 +24,16 @@ src/
 │   ├── stock/ guru/       # AI 财经
 │   ├── nvidia/ alibaba/ harness/ claude-code-leak/ news/openclaw/ github-rank/  # AI 资讯
 │   ├── chinese-ai/ free-ai-tools/ ai-art-tools/ ai-coding-tools/ ai-assistants/
-│   │   ai-voice-tools/ ai-video-tools/ ai-productivity-tools/ ai-search-tools/  # 9 个 SEO 目录页
-│   ├── article/[keyword]/ # SEO 文章（SSR，isIndexableArticle 决定 noindex）· articles/ # 全部可收录文章归档
+│   │   ai-voice-tools/ ai-video-tools/ ai-productivity-tools/ ai-search-tools/  # 9 个 SEO 目录页（数据取自 lib/toolsData.js）
+│   ├── tools/ tools/[slug]/ compare/ compare/[slug]/ alternatives/ alternatives/[slug]/  # pSEO 工具评测、两两对比、替代品落地页（SSG）
+│   ├── article/[keyword]/ # SEO 文章（ISR，isIndexableArticle 决定 noindex）· articles/ # 全部可收录文章归档
 │   ├── seo/               # 文章管理后台（noindex，含社媒文案按需生成）
 │   ├── about/ contact/ features/ privacy/ terms/ share/  # 静态页
 │   ├── feed.xml/ sitemap.js robots.txt       # RSS / SEO
 │   └── api/               # news/ seo/ stock/ subscribe/ newsletter/ health/ og-image
 ├── components/            # SiteHeader/ SiteFooter/ RelatedTools/ Ads/ SubscribeForm/ ShareButtons 等
 └── lib/                   # supabase/ redis/ i18n/ offers/ monetization/ track/ newsletter/ indexnow/ github/
+                           # toolsData（81 个工具+40 组对比统一数据层）/ articleSeo（正文 H2 锚点/TOC/内链注入）/ articleLinks/
                            # decision/ decisionPuzzle（决策模型）· seo/（auth/budget/generator/pipeline/review/trends/sources/research/telemetry）· wechat/（遗留）
 ```
 
@@ -79,6 +81,8 @@ src/
 - 存量文章收录统一由 `lib/articleQuality.js` 的 `isIndexableArticle` 判定（正文 <300 词、残留/未闭合 `gen:` 占位符、中文标题/正文 CJK>40、无链接 `[1]` 伪引用 -> `noindex, follow` 并移出 sitemap/RSS/首页与相关文章内链）。`/articles` 为全量可收录文章归档，新增文章/页面同步 `/nav`、首页、页头页脚、`RelatedTools`、`sitemap`。
 - sitemap 静态页不写 `lastModified`（禁止每次请求填 `now`）；只有真实文章 `generated_at` 进 `lastmod`。`hk-predict`/`us-predict` 与主预测页表单高度重复，已设 `noindex, follow` 并移出 sitemap。
 - 结构化数据禁止假评分/假 `sameAs`：logo 用真实存在的 `/logo.png`，`JsonLd` 转义 `<`；财经页保留英文「not investment advice」免责声明。
+- **pSEO 与 FAQ 规范**：`/tools`、`/compare`、`/alternatives` 及其 `[slug]` 动态页统一由 `lib/toolsData.js` 供数并走 SSG（`generateStaticParams` + `dynamicParams = false` + `revalidate = 86400`，不进 DB）；改工具名/价格/组合改这一份数据并同步自检。**任何 `FAQSchema` / `FAQPage` JSON-LD 的问题与答案必须在页面上可见渲染**（目录页和工具/对比页共用同一份 `faqs` 数据源；禁止只输出不可见 FAQ JSON-LD），禁止伪造 `aggregateRating` 或硬编码不存在的 `og-image.png`。
+- **出站返佣链接**：工具卡片/详情页外部 CTA 统一走 `lib/offers.js` 的 `getToolOutbound(tool)`（自动查 `TOOL_AFFILIATE` 并按 affiliate 与否输出正确的 `rel="sponsored"` / `rel`），未配返佣时回落官网；卡片主链接内链到 `/tools/[slug]` 详情页聚拢权重。文章正文由 `lib/articleSeo.js` 注入 H2 `id` + 顶部 TOC + 正文首现工具内链（限 `/tools/<slug>`，跳过 `<a>`/标题/代码块），改注入逻辑须补 `scripts/seo-selfcheck.js` 断言。
 - **缓存与速度防线**：根布局与公共页不得重新引入 `cookies()`/`headers()` 或 locale cookie middleware（会把全站打成 `no-store` 动态 SSR，`x-vercel-cache: MISS`）；读公开文章统一走 `lib/article.js` 的 `unstable_cache`（1 小时 TTL + tag `seo-articles`），归档/sitemap/RSS/相关推荐只读瘦身缓存列表，禁止每请求拉 100–500 篇全文；`generateMetadata` 用 `firstMarkdownImage` 直提首图，不再渲染两遍 HTML；`pipeline.js` 发布成功会 `revalidateTag('seo-articles')` + `revalidatePath` 主动刷新缓存。`/articles` 为全量单页归档（不依赖 `searchParams` 以保持 ISR 缓存）。
 
 ## 自动化（Vercel Cron，见 vercel.json）

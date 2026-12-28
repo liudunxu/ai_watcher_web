@@ -15,6 +15,7 @@ export const metadata = {
     title: 'AI Prompt Library - ChatGPT Prompt Templates',
     description: 'The ultimate collection of ChatGPT prompts',
   },
+  alternates: { canonical: 'https://www.zkwatcher.top/prompt' },
 }
 
 export default function Layout({ children }) {

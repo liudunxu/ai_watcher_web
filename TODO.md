@@ -21,7 +21,9 @@
 - **广告**：AdSense 4 广告位 + Auto Ads，`ads.txt` 正确
 - **英文化**：全站页面/新闻源（TechCrunch/Verge/VentureBeat 等）/文章/404/RSS/内链，默认 locale=en
 - **IndexNow 加速收录**：新文章发布自动推 Bing/Yandex（ChatGPT 搜索用 Bing 索引）；存量已推 `scripts/indexnow-push.js`
-- **9 个 SEO 目录页**：`/chinese-ai` `/free-ai-tools` `/ai-art-tools` `/ai-coding-tools` `/ai-assistants` `/ai-voice-tools` `/ai-video-tools` `/ai-productivity-tools` `/ai-search-tools`
+- **9 个 SEO 目录页**：`/chinese-ai` `/free-ai-tools` `/ai-art-tools` `/ai-coding-tools` `/ai-assistants` `/ai-voice-tools` `/ai-video-tools` `/ai-productivity-tools` `/ai-search-tools`（已接入 `lib/toolsData.js` 统一工具库，卡片内链到详情页、FAQ 可见渲染并与 JSON-LD 一致）
+- **pSEO 落地页矩阵（12/28 已上线代码）**：`/tools` + 81 个 `/tools/[slug]` 评测详情页、`/compare` + 40 组 `/compare/[slug]` 对比页、`/alternatives` + 81 个 `/alternatives/[slug]` 替代品页，全部 SSG 静态预渲染、进 sitemap/页头页脚首页导航，首屏带 `getToolOutbound` 官网/返佣 CTA。工具库改 `src/lib/toolsData.js` 一处即可。
+- **文章页 SEO/变现升级（12/28）**：H2 自动 `id` + 顶部 TOC 目录 + 可见面包屑 + `BreadcrumbList` schema；正文自动注入最多 3 个相关 `/tools/<slug>` 内链和「Tools mentioned」内链卡；中部 `article` 广告 + 桌面端 sticky `sidebar` 广告；生成器提示词加白名单内链指引、正文 `max_tokens` 4096→6144 减少截断。另清理了不可见 `FAQPage` JSON-LD、修了 `llm-leaderboard` 404 OG 图与 `zh-CN` schema。
 - **8 个互动页**：AI 替代指数/图灵测试/AI 井字棋/AI 决策每日题/提示词生成器/大模型对比/绘画提示词库/周报生成器
 - **邮件订阅**：`subscribers.sql` 已跑；文章页订阅表单已上线（12/15 补，此前只有 API 没有入口）；**周报代码已就绪**（`/api/newsletter` 每周一 09:00 UTC 发近 7 天文章摘要，含退订链接；未配 key 自动跳过不发），待配 Resend 启用（service-role 已配）
 - **移动端**：防横向溢出/图片自适应/触控优化

@@ -45,7 +45,7 @@ export const metadata = {
     title: 'LLM Coding Leaderboard 2026 - AI Coding Model Comparison',
     description: 'The 2026 LLM coding leaderboard, featuring Zhipu GLM, Alibaba Qwen and Moonshot Kimi.',
     images: [{
-      url: 'https://www.zkwatcher.top/og-image.png',
+      url: `https://www.zkwatcher.top/api/og-image?title=${encodeURIComponent('LLM Coding Leaderboard 2026')}&desc=${encodeURIComponent('Top AI Coding Models Ranked')}`,
       width: 1200,
       height: 630,
       alt: 'LLM Coding Leaderboard 2026',
@@ -55,7 +55,7 @@ export const metadata = {
     card: 'summary_large_image',
     title: 'LLM Coding Leaderboard 2026 - AI Coding Model Comparison',
     description: 'The 2026 LLM coding leaderboard, featuring Zhipu GLM and Alibaba Qwen.',
-    images: ['https://www.zkwatcher.top/og-image.png'],
+    images: [`https://www.zkwatcher.top/api/og-image?title=${encodeURIComponent('LLM Coding Leaderboard 2026')}&desc=${encodeURIComponent('Top AI Coding Models Ranked')}`],
   },
   robots: {
     index: true,
@@ -72,47 +72,6 @@ export const metadata = {
       index: true,
       follow: true,
     },
-  },
-  verification: {
-    google: 'your-google-verification-code',
-    baidu: 'your-baidu-verification-code',
-  },
-}
-
-// JSON-LD 结构化数据
-const jsonLd = {
-  '@context': 'https://schema.org',
-  '@type': 'WebPage',
-  name: 'LLM Coding Leaderboard 2026',
-  description: 'The 2026 LLM coding leaderboard — AI coding capability comparison',
-  url: 'https://www.zkwatcher.top/llm-leaderboard',
-  inLanguage: 'zh-CN',
-  isPartOf: {
-    '@type': 'WebSite',
-    name: 'AIWatcher',
-    url: 'https://www.zkwatcher.top',
-  },
-  about: {
-    '@type': 'Thing',
-    name: 'AI Coding Model Benchmark',
-    description: 'Arena AI Leaderboard LLM Coding Leaderboard',
-  },
-  mainEntity: {
-    '@type': 'ItemList',
-    name: 'LLM Coding Leaderboard Top 30',
-    itemListElement: [
-      { '@type': 'ListItem', position: 1, name: 'claude-opus-4-6-thinking', url: 'https://www.zkwatcher.top/llm-leaderboard#model-1' },
-      { '@type': 'ListItem', position: 2, name: 'claude-opus-4-6', url: 'https://www.zkwatcher.top/llm-leaderboard#model-2' },
-      { '@type': 'ListItem', position: 3, name: 'claude-sonnet-4-6', url: 'https://www.zkwatcher.top/llm-leaderboard#model-3' },
-    ],
-  },
-  breadcrumb: {
-    '@type': 'BreadcrumbList',
-    itemListElement: [
-      { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://www.zkwatcher.top' },
-      { '@type': 'ListItem', position: 2, name: 'AI Tools', item: 'https://www.zkwatcher.top/ai' },
-      { '@type': 'ListItem', position: 3, name: 'LLM Coding Leaderboard', item: 'https://www.zkwatcher.top/llm-leaderboard' },
-    ],
   },
 }
 
@@ -450,6 +409,44 @@ const models = [
   },
 ]
 
+// JSON-LD 结构化数据
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'WebPage',
+  name: 'LLM Coding Leaderboard 2026',
+  description: 'The 2026 LLM coding leaderboard — AI coding capability comparison',
+  url: 'https://www.zkwatcher.top/llm-leaderboard',
+  inLanguage: 'en',
+  isPartOf: {
+    '@type': 'WebSite',
+    name: 'AIWatcher',
+    url: 'https://www.zkwatcher.top',
+  },
+  about: {
+    '@type': 'Thing',
+    name: 'AI Coding Model Benchmark',
+    description: 'Arena AI Leaderboard LLM Coding Leaderboard',
+  },
+  mainEntity: {
+    '@type': 'ItemList',
+    name: 'LLM Coding Leaderboard Top 30',
+    itemListElement: models.slice(0, 30).map((m, i) => ({
+      '@type': 'ListItem',
+      position: i + 1,
+      name: m.name,
+      url: `https://www.zkwatcher.top/llm-leaderboard#model-${m.rank}`,
+    })),
+  },
+  breadcrumb: {
+    '@type': 'BreadcrumbList',
+    itemListElement: [
+      { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://www.zkwatcher.top' },
+      { '@type': 'ListItem', position: 2, name: 'AI Tools', item: 'https://www.zkwatcher.top/ai' },
+      { '@type': 'ListItem', position: 3, name: 'LLM Coding Leaderboard', item: 'https://www.zkwatcher.top/llm-leaderboard' },
+    ],
+  },
+}
+
 export default function LLMLeaderboardPage() {
   const domesticModels = models.filter(m => m.isDomestic)
   const internationalModels = models.filter(m => !m.isDomestic)
@@ -459,7 +456,7 @@ export default function LLMLeaderboardPage() {
       {/* JSON-LD 结构化数据 */}
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }}
       />
       <div className="max-w-6xl mx-auto">
         {/* 头部 */}

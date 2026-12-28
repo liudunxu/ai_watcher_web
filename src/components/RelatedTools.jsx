@@ -1,3 +1,5 @@
+import Link from 'next/link'
+
 // Related-tools component - internal linking for the AI site (all links point to kept pages)
 
 const AI_TOOLS = [
@@ -180,14 +182,14 @@ export default function RelatedTools({ category }) {
       <h2 className="text-lg font-bold text-white mb-4 text-center">🔗 Related</h2>
       <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
         {tools.map((tool) => (
-          <a
+          <Link
             key={tool.href}
             href={tool.href}
             className="flex items-center gap-2 p-3 bg-white/5 hover:bg-white/10 rounded-xl transition-colors"
           >
             <span className="text-xl">{tool.emoji}</span>
             <span className="text-white text-sm font-medium">{tool.name}</span>
-          </a>
+          </Link>
         ))}
       </div>
     </div>

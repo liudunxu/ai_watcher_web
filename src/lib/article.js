@@ -73,9 +73,16 @@ export async function getIndexableArticles(limit = 500) {
 }
 
 /** 文章页「Related guides」内链：直接在已缓存的瘦身列表上算相关度，零额外数据库请求。 */
+const RELATED_STOP_WORDS = new Set(['with', 'from', 'that', 'this', 'into', 'using', 'what', 'how', 'are', 'for', 'the', 'and'])
+
 export async function getRelatedArticles(keyword, excludeArticleId, limit = 4) {
   const pool = await getCachedSlimArticles()
-  const terms = new Set(String(keyword || '').toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length >= 4))
+  const terms = new Set(
+    String(keyword || '')
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter(w => w.length >= 3 && !RELATED_STOP_WORDS.has(w))
+  )
   const scored = pool
     .filter(a => a.article_id !== excludeArticleId)
     .map(a => {
