@@ -3,7 +3,7 @@ import { verifyRequest } from '../../../../lib/seo/auth'
 import { generateAndSaveArticle } from '../../../../lib/seo/pipeline'
 
 export const dynamic = 'force-dynamic'
-export const maxDuration = 150
+export const maxDuration = 300
 
 // 验证token
 async function authCheck(request) {
@@ -20,9 +20,9 @@ export async function POST(request) {
   if (auth.error) return auth.response
 
   try {
-    const { keyword, content: userContent } = await request.json()
-    const result = await generateAndSaveArticle({ keyword, userContent })
-    return NextResponse.json({ ...result, message: '文章生成成功' })
+    const { keyword, content: userContent, refresh = false } = await request.json()
+    const result = await generateAndSaveArticle({ keyword, userContent, refresh })
+    return NextResponse.json({ ...result, message: refresh ? '旧文证据刷新成功' : '文章生成成功' })
   } catch (error) {
     console.error('文章生成失败:', error)
     return NextResponse.json({ success: false, error: `生成失败: ${error.message}` }, { status: 500 })

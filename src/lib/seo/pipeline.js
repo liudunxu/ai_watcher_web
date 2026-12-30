@@ -14,6 +14,7 @@ const TABLE_ARTICLES = 'seo_articles'
 // 评审认为「无来源具体数据」概率达到该阈值即拦截发布（仍留关键词，热点垃圾选题由 cron 标记 skipped）。
 export const MAX_INVENTED_RISK = 0.8
 export const MIN_TOPIC_FIT = 0.6
+export const MIN_INTENT_SATISFACTION = 0.55
 
 function makeError(message, code) {
   const error = new Error(message)
@@ -38,11 +39,15 @@ export function isLowTopicFit(review) {
   return Boolean(!review?.skipped && typeof review?.topicFit === 'number' && review.topicFit < MIN_TOPIC_FIT)
 }
 
-async function findExistingArticle(effectiveKeyword) {
+export function isLowIntentSatisfaction(review) {
+  return Boolean(!review?.skipped && typeof review?.intentSatisfaction === 'number' && review.intentSatisfaction < MIN_INTENT_SATISFACTION)
+}
+
+async function findExistingArticle(effectiveKeyword, includeContent = false) {
   try {
     const { data, error } = await supabase
       .from(TABLE_ARTICLES)
-      .select('article_id, page_path')
+      .select(includeContent ? 'article_id, page_path, title, content, generated_at' : 'article_id, page_path')
       .eq('keyword', effectiveKeyword)
       .maybeSingle()
     if (error || !data?.article_id) return null
@@ -52,12 +57,24 @@ async function findExistingArticle(effectiveKeyword) {
   }
 }
 
+export function buildRefreshMaterial(existing) {
+  if (!existing?.content) return ''
+  return [
+    `Current article title: ${existing.title || ''}`,
+    `Previous generated_at: ${existing.generated_at || ''}`,
+    'Current article to refresh:',
+    String(existing.content).slice(0, 14000),
+  ].join('\n\n')
+}
+
 /**
  * 生成并保存一篇 SEO 文章（generate 路由与每日 Cron 共用）。
- * 顺序：生成正文 → 标题候选解析 → 评审（含无来源数字风险拦截）→ 发布级硬校验 → 配图 → 按原 URL 落库。
- * 重写同一 keyword 时复用原 article_id/page_path，避免换 URL 让已收录页面变 404。
+ * 顺序：生成前材料检查 → 证据包 → 正文 → 多维评审 → 发布级硬校验 → 配图 → 按原 URL 落库。
+ * 新稿支持语义去重后的差异化角度；旧文刷新读取原正文并复用 article_id/page_path。
  */
-export async function generateAndSaveArticle({ keyword, userContent, targetQuery, remainingMs } = {}) {
+export async function generateAndSaveArticle({
+  keyword, userContent, targetQuery, remainingMs, refresh = false, intentAngle = '', canonicalKeyword = '',
+} = {}) {
   let effectiveKeyword = keyword
   if (!effectiveKeyword && userContent) {
     effectiveKeyword = userContent.slice(0, 50).replace(/[^\u4e00-\u9fa5a-zA-Z0-9]/g, ' ').trim() || '主题文章'
@@ -69,22 +86,35 @@ export async function generateAndSaveArticle({ keyword, userContent, targetQuery
     throw makeError('趋势材料与 AI 主题无关，不予发布', 'off-topic')
   }
 
-  const existing = await findExistingArticle(effectiveKeyword)
+  const existing = await findExistingArticle(effectiveKeyword, refresh)
+  if (refresh && !existing?.content) throw makeError('找不到需要刷新的旧文章', 'refresh-not-found')
   const { articleId, pagePath: articlePath } = resolveArticleIdentity(existing, generateShortId())
   const deadline = remainingMs ? Date.now() + remainingMs : Infinity
+  const sourceContent = refresh
+    ? [buildRefreshMaterial(existing), userContent || ''].filter(Boolean).join('\n\n')
+    : userContent
 
   const meta = {}
-  const content = await generateSEOArticle(effectiveKeyword, userContent, { targetQuery, remainingMs, meta })
+  const content = await generateSEOArticle(effectiveKeyword, sourceContent, {
+    targetQuery, remainingMs, meta, evidenceFirst: true, refresh, intentAngle, canonicalKeyword,
+  })
   const { titles, content: withoutTitles } = parseTitleCandidates(content)
+  const reviewResearch = [
+    meta.research || '',
+    meta.evidence?.status === 'ready' ? `Verified evidence pack:\n${JSON.stringify(meta.evidence)}` : '',
+  ].filter(Boolean).join('\n\n')
   const review = remainingMs && Date.now() > deadline - 20_000
     ? { skipped: 'time-budget' }
-    : await reviewArticle({ keyword: effectiveKeyword, content: withoutTitles, titles, userContent, research: meta.research || '' })
+    : await reviewArticle({ keyword: effectiveKeyword, content: withoutTitles, titles, userContent: sourceContent, research: reviewResearch })
 
   if (isHighInventedRisk(review)) {
     throw makeError(`无来源具体数据风险过高（invented_risk=${review.inventedRisk}），不予发布`, 'invented-claims')
   }
   if (isLowTopicFit(review)) {
     throw makeError(`文章与 AI 主题相关性不足（topic_fit=${review.topicFit}），不予发布`, 'off-topic')
+  }
+  if (isLowIntentSatisfaction(review)) {
+    throw makeError(`文章未充分满足搜索意图（intent_satisfaction=${review.intentSatisfaction}），不予发布`, 'quality-rejected')
   }
 
   const fixedContent = applyReview(withoutTitles, review)
@@ -148,6 +178,8 @@ export async function generateAndSaveArticle({ keyword, userContent, targetQuery
     articleId,
     metadata,
     review,
+    refresh,
+    evidence: meta.evidence ? { status: meta.evidence.status, claims: meta.evidence.claims.length, error: meta.evidence.error } : null,
     contentLength: illustrated.length,
     pagePath: articlePath,
     images: imageStats,

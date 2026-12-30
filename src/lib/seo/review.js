@@ -44,6 +44,23 @@ export function buildReviewQuestions({ titles, keyword }) {
         false: 'The article is primarily about a non-AI topic, even if a person, product, or unrelated term shares a name with an AI product.',
       },
     },
+    intent_satisfaction: {
+      type: 'noul',
+      instructions: 'True if the title, introduction, main sections and conclusion directly satisfy the target keyword and the reader task, including any differentiated angle supplied to the writer.',
+      criteria: {
+        true: 'A searcher gets a complete, focused answer without needing a different article for the main task.',
+        false: 'The article is generic, drifts to another intent, or leaves the main reader question unanswered.',
+      },
+    },
+    original_value: {
+      type: 'score',
+      instructions: 'How much useful value does this article add beyond generic text that could be written without the supplied evidence?',
+      criteria: [
+        'Generic overview with little evidence or practical guidance',
+        'Useful synthesis with concrete sourced details and reader-specific recommendations',
+        'Distinctive, highly actionable analysis with strong evidence and original structure or testing',
+      ],
+    },
     offer_fit: {
       type: 'choice',
       instructions: 'Which monetization placement best fits this article?',
@@ -92,6 +109,14 @@ export function parseReviewAnswers(answers, { titles = [] } = {}) {
   if (topicFit?.type === 'noul' && typeof topicFit.noul === 'number') {
     result.topicFit = Number(topicFit.noul.toFixed(3))
   }
+  const intentSatisfaction = answers.intent_satisfaction
+  if (intentSatisfaction?.type === 'noul' && typeof intentSatisfaction.noul === 'number') {
+    result.intentSatisfaction = Number(intentSatisfaction.noul.toFixed(3))
+  }
+  const originalValue = answers.original_value
+  if (originalValue?.type === 'score' && typeof originalValue.score === 'number') {
+    result.originalValue = Number(originalValue.score.toFixed(2))
+  }
   const offer = answers.offer_fit
   if (offer?.type === 'choice' && OFFER_KEYS.includes(offer.choice)) result.offer = offer.choice
   const intent = answers.commercial_intent
@@ -135,7 +160,7 @@ async function reviewWithDecisions({ keyword, content, titles = [], userContent 
 const clamp01 = value => Math.min(Math.max(Number(value) || 0, 0), 1)
 
 /**
- * DeepSeek 兜底评审：Decisions 免费额度不足/失败时，不再整篇跳过。
+ * DeepSeek 兜底评审：Decisions 免费额度不足/失败时走 MiniMax → DeepSeek，不整篇跳过。
  * 一次普通对话调用，要求严格 JSON，字段与 parseReviewAnswers 的输出对齐。
  */
 async function reviewWithFallback({ keyword, content, titles = [], userContent = '', research = '' }, { env = process.env } = {}) {
@@ -161,6 +186,8 @@ Return STRICT JSON only, no markdown fences, no commentary:
   "title_index": <integer, 1-based index of the best candidate title, or 0 if none is listed>,
   "invented_risk": <0-1, how likely the article states specific numbers, prices, benchmarks, dates or quotes that the source material does not support>,
   "topic_fit": <0-1, how clearly the article is substantively about AI, AI models/tools, AI software development, or the AI industry; use 0 for unrelated topics such as wrestling or medicine even when a name coincides with an AI product>,
+  "intent_satisfaction": <0-1, how completely the title and body satisfy the target search intent and reader task>,
+  "original_value": <0-2, 0 = generic unsourced overview, 1 = useful sourced synthesis, 2 = distinctive actionable analysis>,
   "offer": "<one of: cloud-gpu (GPU/hosting), ai-tool-referral (a specific AI tool the reader would try), ai-book (beginner AI book), llm-book (deep learning / LLM book), prompt-book (prompt engineering book), none>",
   "commercial_intent": <0-1, 0 = just wants to understand, 0.5 = comparing options, 1 = ready to buy or sign up>
 }`
@@ -177,6 +204,8 @@ Return STRICT JSON only, no markdown fences, no commentary:
     if (Number.isInteger(index) && candidates[index]) review.title = candidates[index]
     if (json.invented_risk !== undefined) review.inventedRisk = clamp01(json.invented_risk)
     if (json.topic_fit !== undefined) review.topicFit = clamp01(json.topic_fit)
+    if (json.intent_satisfaction !== undefined) review.intentSatisfaction = clamp01(json.intent_satisfaction)
+    if (json.original_value !== undefined) review.originalValue = Math.min(Math.max(Number(json.original_value) || 0, 0), 2)
     if (OFFER_KEYS.includes(json.offer) && json.offer !== 'none') review.offer = json.offer
     if (json.commercial_intent !== undefined) review.commercialIntent = clamp01(json.commercial_intent)
     return Object.keys(review).length ? { model: result.statKey, ...review } : null

@@ -1,6 +1,6 @@
 /**
  * SEO 引擎自检：node scripts/seo-selfcheck.js
- * 不联网、不碰 DB：验证时间预算 / 标题兜底 / 模型质量 / 多 Key / API 持久化 / 免费 API 解析 / 实时检索 / 搜索型选题 / 每日配比 / 返佣守卫 / 文章配图 / 决策评审 / 每日决策题。
+ * 不联网、不碰 DB：验证时间预算 / 标题兜底 / 模型质量 / 多 Key / API 持久化 / 免费 API 解析 / 实时检索 / 搜索型选题 / 语义去重 / 证据包 / 旧文刷新 / 每日配比 / 返佣守卫 / 文章配图 / 决策评审 / 每日决策题。
  */
 import assert from 'node:assert'
 
@@ -285,8 +285,14 @@ let lengthOpenRouter = false
 let deepseekEmptyOnce = false
 let deepseekEmptyLengthOnce = false
 let failMinimax = false
+let evidenceCalls = 0
 const fallbackBodies = []
 const truncatedArticle = '# T\n\nIntro paragraph that stops mid sentence'
+const mockEvidenceResponse = JSON.stringify({
+  search_intent: 'Compare current ChatGPT plans',
+  claims: [{ fact: 'Sourced research detail', source_url: 'https://example.com/report', evidence: 'Tavily research snippet' }],
+  unknowns: [], must_answer: ['What is included?'], internal_links: ['/tools/chatgpt'],
+})
 const tavilyQueries = []
 let completionPrompt = ''
 process.env.OPENROUTER_API_KEY = 'test-primary'
@@ -309,6 +315,13 @@ globalThis.fetch = async (input, init) => {
     const key = new Headers(init?.headers).get('authorization')?.replace('Bearer ', '')
     completionKeys.push(key)
     completionPrompt = JSON.parse(init.body).messages[0].content
+    if (completionPrompt.includes('You are the research editor for an AI tools article')) {
+      evidenceCalls++
+      return Response.json({
+        id: 'chatcmpl-evidence', object: 'chat.completion', created: 0, model: 'qwen/qwen-72b',
+        choices: [{ index: 0, message: { role: 'assistant', content: mockEvidenceResponse }, finish_reason: 'stop' }],
+      })
+    }
     if (lengthOpenRouter) {
       return Response.json({
         id: 'chatcmpl-length', object: 'chat.completion', created: 0, model: 'qwen/qwen-72b',
@@ -355,7 +368,7 @@ globalThis.fetch = async (input, init) => {
         hnTitle: 'DeepSeek HN title',
       })
     } else if (promptText.includes('invented_risk')) {
-      content = JSON.stringify({ title_index: 2, invented_risk: 0.2, topic_fit: 0.95, offer: 'ai-tool-referral', commercial_intent: 0.6 })
+      content = JSON.stringify({ title_index: 2, invented_risk: 0.2, topic_fit: 0.95, intent_satisfaction: 0.9, original_value: 1.5, offer: 'ai-tool-referral', commercial_intent: 0.6 })
     }
     return Response.json({
       id: 'chatcmpl-deepseek', object: 'chat.completion', created: 0, model: 'deepseek-flash',
@@ -412,6 +425,20 @@ try {
   assert.deepEqual(getModelRunStats().ok, {})
   assert.deepEqual(getModelRunStats().truncated, {})
   assert.deepEqual(getAccountRunStats().limited, {})
+
+  // 证据优先与刷新/差异化提示词：先形成证据包，再写正文；旧文刷新携带明确改造任务
+  const evidenceMeta = {}
+  assert.equal(await generateSEOArticle('ChatGPT pricing', '', { evidenceFirst: true, meta: evidenceMeta }), qualityArticle)
+  assert.equal(evidenceMeta.evidence.status, 'ready')
+  assert.equal(evidenceMeta.evidence.claims.length, 1)
+  assert.ok(completionPrompt.includes('Verified evidence pack'))
+  assert.ok(completionPrompt.includes('must map to a claim'))
+  await generateSEOArticle('ChatGPT pricing', '# Old ChatGPT pricing article', {
+    refresh: true, intentAngle: 'Focus on regional taxes and annual billing', canonicalKeyword: 'ChatGPT review',
+  })
+  assert.ok(completionPrompt.includes('Refresh mode'))
+  assert.ok(completionPrompt.includes('Differentiated search intent'))
+  assert.ok(completionPrompt.includes('regional taxes and annual billing'))
 
   // keyword 与 targetQuery 相同时只调一次 Tavily，节省搜索 credits
   const sameQueryBefore = tavilyQueries.length
@@ -486,6 +513,8 @@ try {
   assert.equal(review.offer, 'ai-tool-referral')
   assert.equal(review.inventedRisk, 0.2)
   assert.equal(review.topicFit, 0.95)
+  assert.equal(review.intentSatisfaction, 0.9)
+  assert.equal(review.originalValue, 1.5)
   assert.equal(review.commercialIntent, 0.6)
 
   // DeepSeek 偶发空内容：整链重试一轮后拿到正文，而不是直接判失败
@@ -531,6 +560,11 @@ try {
   const freeCallsBefore = completionKeys.length
   assert.equal(await generateSEOArticle('no time left', '', { remainingMs: 1000 }), qualityArticle)
   assert.equal(completionKeys.length, freeCallsBefore)
+  const lowTimeMeta = {}
+  const evidenceCallsBeforeLowTime = evidenceCalls
+  assert.equal(await generateSEOArticle('no time for evidence', '', { remainingMs: 1000, evidenceFirst: true, meta: lowTimeMeta }), qualityArticle)
+  assert.equal(evidenceCalls, evidenceCallsBeforeLowTime) // 时间不足时跳过辅助 Agent，直接写正文兜底
+  assert.equal(lowTimeMeta.evidence.error, 'time-budget')
   failOpenRouter = false
 } finally {
   globalThis.fetch = originalFetch
@@ -751,13 +785,17 @@ assert.equal(rootMeta.alternates, undefined) // 根 metadata 写死 canonical �
 assert.equal(rootMeta.robots, undefined)
 assert.equal(rootMeta.openGraph.url, undefined)
 
-const { resolveArticleIdentity, isHighInventedRisk, isLowTopicFit } = await import('../src/lib/seo/pipeline.js')
+const { resolveArticleIdentity, isHighInventedRisk, isLowTopicFit, isLowIntentSatisfaction, buildRefreshMaterial } = await import('../src/lib/seo/pipeline.js')
 assert.equal(isHighInventedRisk({ inventedRisk: 0.85 }), true)
 assert.equal(isHighInventedRisk({ inventedRisk: 0.3 }), false)
 assert.equal(isHighInventedRisk({ skipped: 'time-budget', inventedRisk: 0.9 }), false)
 assert.equal(isLowTopicFit({ topicFit: 0.2 }), true)
 assert.equal(isLowTopicFit({ topicFit: 0.8 }), false)
 assert.equal(isLowTopicFit({ skipped: 'time-budget', topicFit: 0.1 }), false)
+assert.equal(isLowIntentSatisfaction({ intentSatisfaction: 0.4 }), true)
+assert.equal(isLowIntentSatisfaction({ intentSatisfaction: 0.8 }), false)
+assert.equal(isLowIntentSatisfaction({ skipped: 'time-budget', intentSatisfaction: 0.1 }), false)
+assert.ok(buildRefreshMaterial({ title: 'Old AI title', generated_at: '2026-01-01', content: '# Old AI article' }).includes('Current article to refresh'))
 assert.deepEqual(resolveArticleIdentity({ article_id: 'old123', page_path: '/article/old123' }, 'new999'), { articleId: 'old123', pagePath: '/article/old123' })
 assert.deepEqual(resolveArticleIdentity(null, 'new999'), { articleId: 'new999', pagePath: '/article/new999' })
 
@@ -772,6 +810,79 @@ const queue = buildDailyQueue({
   newsQuota: 1, remaining: 3, spare: 1,
 })
 assert.deepEqual(queue.map(row => row.keyword), ['news1', 'kw1', 'kw2']) // 配额外的热点不进队，重复的只进一次
+
+// 10b) 语义意图去重：近邻检索、same/complementary/distinct、非法 canonical 与模型故障降级
+const {
+  findIntentNeighbors, buildIntentDedupPrompt, parseIntentDedupResponse, deduplicateQueue,
+} = await import('../src/lib/seo/intentDedup.js')
+const existingIntentKeywords = ['prompt engineering guide', 'Midjourney prompts guide', 'ChatGPT vs Claude']
+assert.ok(findIntentNeighbors('how to write better AI prompts', existingIntentKeywords).includes('prompt engineering guide'))
+assert.ok(buildIntentDedupPrompt([{ keyword: 'ChatGPT pricing', neighbors: ['ChatGPT vs Claude'] }]).includes('same_intent'))
+const dedupQueue = [
+  { keyword: 'how to write better AI prompts' },
+  { keyword: 'Midjourney prompts for product photography' },
+  { keyword: 'ChatGPT pricing' },
+]
+const dedupDecisions = await deduplicateQueue(dedupQueue, existingIntentKeywords, {
+  classify: async candidates => parseIntentDedupResponse(JSON.stringify({ decisions: [
+    { keyword: 'how to write better AI prompts', decision: 'same_intent', canonical_keyword: 'prompt engineering guide', reason: 'same task' },
+    { keyword: 'Midjourney prompts for product photography', decision: 'complementary', canonical_keyword: 'Midjourney prompts guide', angle: 'Focus only on commercial product photography', reason: 'specific use case' },
+    { keyword: 'ChatGPT pricing', decision: 'distinct', canonical_keyword: '', reason: 'pricing task' },
+  ] }), candidates),
+})
+assert.equal(dedupDecisions.skipped[0].canonicalKeyword, 'prompt engineering guide')
+assert.equal(dedupDecisions.queue.length, 2)
+assert.equal(dedupDecisions.queue[0].intentAngle, 'Focus only on commercial product photography')
+assert.equal(dedupDecisions.queue[0].canonicalKeyword, 'Midjourney prompts guide')
+const invalidCanonical = parseIntentDedupResponse(JSON.stringify({ decisions: [
+  { keyword: 'how to write better AI prompts', decision: 'same_intent', canonical_keyword: 'invented page' },
+] }), [{ keyword: 'how to write better AI prompts', neighbors: ['prompt engineering guide'] }])
+assert.equal(invalidCanonical[0].decision, 'distinct')
+const degradedDedup = await deduplicateQueue(dedupQueue, existingIntentKeywords, { classify: async () => { throw new Error('model down') } })
+assert.equal(degradedDedup.status, 'degraded')
+assert.equal(degradedDedup.queue.length, dedupQueue.length)
+
+// 10c) 证据包：来源必须存在于检索材料，伪造 URL 被剔除，失败时降级不阻塞写作
+const { buildEvidencePrompt, parseEvidencePack, createEvidencePack } = await import('../src/lib/seo/evidence.js')
+const evidenceSource = 'ChatGPT Plus pricing is documented at https://example.com/report with a short official excerpt.'
+const evidenceJson = JSON.stringify({
+  search_intent: 'Compare current ChatGPT plans',
+  claims: [
+    { fact: 'A sourced plan detail', source_url: 'https://example.com/report', evidence: 'short official excerpt' },
+    { fact: 'An invented plan detail', source_url: 'https://invented.example.com/pricing', evidence: 'invented excerpt' },
+  ],
+  unknowns: ['Regional taxes'],
+  must_answer: ['What does each plan include?'],
+  internal_links: ['/tools/chatgpt', 'javascript:alert(1)'],
+})
+const parsedEvidence = parseEvidencePack(evidenceJson, { sourceText: evidenceSource })
+assert.equal(parsedEvidence.claims.length, 1)
+assert.equal(parsedEvidence.claims[0].source_url, 'https://example.com/report')
+assert.deepEqual(parsedEvidence.internal_links, ['/tools/chatgpt'])
+assert.ok(buildEvidencePrompt({ keyword: 'ChatGPT pricing', research: evidenceSource }).includes('Never create or guess URLs'))
+const readyEvidence = await createEvidencePack({ keyword: 'ChatGPT pricing', research: evidenceSource }, {
+  generateText: async () => evidenceJson,
+})
+assert.equal(readyEvidence.status, 'ready')
+assert.equal(readyEvidence.claims.length, 1)
+const degradedEvidence = await createEvidencePack({ keyword: 'ChatGPT pricing' }, {
+  generateText: async () => { throw new Error('evidence model down') },
+})
+assert.equal(degradedEvidence.status, 'degraded')
+assert.equal(degradedEvidence.search_intent, 'ChatGPT pricing')
+
+// 10d) 旧文刷新：商业词优先、最旧优先、当天与已刷新文章排除
+const { parseRefreshedKeywords, pickRefreshCandidate } = await import('../src/lib/seo/refresh.js')
+const oldArticles = [
+  { keyword: 'how does ChatGPT work', generated_at: '2026-10-01T00:00:00Z' },
+  { keyword: 'ChatGPT pricing', generated_at: '2026-12-01T00:00:00Z' },
+  { keyword: 'ChatGPT vs Claude', generated_at: '2026-11-01T00:00:00Z' },
+]
+assert.equal(pickRefreshCandidate(oldArticles, { today: '2026-12-30' }).keyword, 'ChatGPT vs Claude')
+assert.equal(pickRefreshCandidate(oldArticles, { today: '2026-12-30', refreshedKeywords: ['ChatGPT vs Claude'] }).keyword, 'ChatGPT pricing')
+assert.equal(pickRefreshCandidate([{ keyword: 'ChatGPT pricing', generated_at: '2026-12-30T01:00:00Z' }], { today: '2026-12-30' }), null)
+assert.deepEqual(parseRefreshedKeywords('["ChatGPT pricing"]'), ['ChatGPT pricing'])
+assert.deepEqual(parseRefreshedKeywords('bad json'), [])
 
 // 11) 文章配图：占位符/外链解析、提示词、生成请求、失败回落 picsum、绝不残留外链或 gen: 标记
 const {
@@ -1000,15 +1111,19 @@ assert.ok(!parsedTitles.content.includes('<!--'))
 const reviewQuestions = buildReviewQuestions({ titles: parsedTitles.titles, keyword: 'AI tools' })
 assert.equal(reviewQuestions.title_pick.type, 'choice')
 assert.equal(reviewQuestions.topic_fit.type, 'noul')
+assert.equal(reviewQuestions.intent_satisfaction.type, 'noul')
+assert.ok(Array.isArray(reviewQuestions.original_value.criteria))
 assert.ok(Array.isArray(reviewQuestions.commercial_intent.criteria))
 const parsedReview = parseReviewAnswers({
   title_pick: { type: 'choice', choice: 't2' },
   invented_claims: { type: 'noul', noul: 0.12345 },
   topic_fit: { type: 'noul', noul: 0.98765 },
+  intent_satisfaction: { type: 'noul', noul: 0.87654 },
+  original_value: { type: 'score', score: 1.234 },
   offer_fit: { type: 'choice', choice: 'ai-book' },
   commercial_intent: { type: 'score', score: 1.234 },
 }, { titles: parsedTitles.titles })
-assert.deepEqual(parsedReview, { title: 'Better Title', inventedRisk: 0.123, topicFit: 0.988, offer: 'ai-book', commercialIntent: 1.23 })
+assert.deepEqual(parsedReview, { title: 'Better Title', inventedRisk: 0.123, topicFit: 0.988, intentSatisfaction: 0.877, originalValue: 1.23, offer: 'ai-book', commercialIntent: 1.23 })
 const reviewedContent = applyReview('# Original Title\n\nBody.\n<!-- offer: prompt-book -->', parsedReview)
 assert.ok(reviewedContent.startsWith('# Better Title'))
 assert.ok(reviewedContent.includes('<!-- offer: ai-book -->'))
@@ -1032,6 +1147,8 @@ const reviewed = await reviewArticle({
       title_pick: { type: 'choice', choice: 't2' },
       invented_claims: { type: 'noul', noul: 0.1 },
       topic_fit: { type: 'noul', noul: 0.95 },
+      intent_satisfaction: { type: 'noul', noul: 0.9 },
+      original_value: { type: 'score', score: 1.5 },
       offer_fit: { type: 'choice', choice: 'none' },
       commercial_intent: { type: 'score', score: 1 },
     } })
@@ -1040,6 +1157,8 @@ const reviewed = await reviewArticle({
 assert.equal(reviewCalls, 1)
 assert.equal(reviewed.title, 'Better Title')
 assert.equal(reviewed.topicFit, 0.95)
+assert.equal(reviewed.intentSatisfaction, 0.9)
+assert.equal(reviewed.originalValue, 1.5)
 assert.equal(reviewed.offer, 'none')
 const quotaSkipped = await reviewArticle({ keyword: 'AI tools', content: '# Title\n\nBody' }, {
   env: { OPENROUTER_API_KEY: 'test-key' },
@@ -1180,4 +1299,4 @@ for (const name of storageEnvNames) {
   else process.env[name] = originalStorageEnv[name]
 }
 
-console.log('✅ seo self-check passed (budget / title / model quality / account failover / API persistence / free APIs / research / search intent / mix / offers / article images / decisions)')
+console.log('✅ seo self-check passed (budget / models / research / intent dedup / evidence / refresh / quality / images / decisions)')

@@ -26,7 +26,7 @@ npm run build    # 生产构建
 ```
 
 ## 自动化
-- **文章引擎**：每日 07:00 + 08:00 UTC 双跑（`/api/seo/cron`）→ 每日 3 篇 AI 原创文章（热点最多 1 篇，其余为搜索意图长尾词）；选题来自 Google News RSS、中文 AI 媒体、Hacker News、arXiv、GDELT、GitHub，Tavily 提供实时检索与搜索意图探测，发布即推 IndexNow
+- **文章引擎**：每日 07:00 + 08:00 / 10:00 / 14:00 UTC 运行 `/api/seo/cron` → 每日 3 次英文内容发布/更新：默认 1 篇商业旧文证据刷新 + 新稿补位（热点最多 1 篇）；新稿先做语义意图去重，正文先整理带来源的证据包，发布后推 IndexNow。选题来自 Google Trends、Google News、Autocomplete、Hacker News、Hugging Face、Product Hunt、GitHub 与 GDELT，Tavily 提供实时检索
 - **API 持久化**：Redis 保存模型评分快照与账号冷却；Supabase `api_call_logs` 保存脱敏调用记录并支持近 7 天历史排序。首次启用先执行 `scripts/api-call-logs.sql` 并配置服务端 `SUPABASE_SERVICE_ROLE_KEY`；未配置时 Redis 调度仍可用
 - **每周 newsletter**：周一 09:00 UTC（`/api/newsletter`）→ 近 7 天文章摘要发给订阅者（Resend，未配 key 自动跳过）
 - **每日决策题**：06:30 UTC（`/api/decision/daily`，在文章生成前运行）→ 两个免费决策模型解答同一道题，结果存 Redis 供 `/ai-decision` 展示

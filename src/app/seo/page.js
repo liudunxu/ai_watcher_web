@@ -157,12 +157,12 @@ export default function SEOManagePage() {
     }
   }
 
-  async function generateArticle(keyword) {
+  async function generateArticle(keyword, refresh = false) {
     setGeneratingKeyword(keyword)
     try {
       const res = await fetchWithToken('/api/seo/generate', {
         method: 'POST',
-        body: JSON.stringify({ keyword })
+        body: JSON.stringify({ keyword, refresh })
       })
       if (res.status === 401) {
         alert('登录已过期，请重新登录')
@@ -439,11 +439,11 @@ export default function SEOManagePage() {
                               {socialKeyword === kw.keyword ? '生成中...' : '社媒文案'}
                             </button>
                             <button
-                              onClick={() => generateArticle(kw.keyword)}
+                              onClick={() => generateArticle(kw.keyword, true)}
                               disabled={!!generatingKeyword}
                               className="px-4 py-2 bg-orange-500/20 text-orange-400 rounded-lg hover:bg-orange-500/30 disabled:opacity-50"
                             >
-                              {generatingKeyword === kw.keyword ? '生成中...' : '重新生成'}
+                              {generatingKeyword === kw.keyword ? '刷新中...' : '证据刷新'}
                             </button>
                             <button
                               onClick={() => syncToWechat(kw.keyword)}
