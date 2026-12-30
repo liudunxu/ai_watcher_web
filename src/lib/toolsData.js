@@ -8,7 +8,10 @@
  * - 文章正文内链注入（name + aliases 按大小写敏感匹配，避免把普通英文单词当品牌链）
  *
  * 价格说明：pricingSummary 只写公开广知的档位与约数，页面统一展示「以官网为准」提示，不编造精确限额。
+ * scripts/refresh-tools.js 生成的 toolVerification.js 可覆盖价格/功能，并附核验日期与官方原文证据。
  */
+
+import { TOOL_VERIFICATION } from './toolVerification.js'
 
 export const BASE_URL = 'https://www.zkwatcher.top'
 
@@ -27,7 +30,7 @@ const t = (slug, name, emoji, website, categories, data) => ({
   slug, name, emoji, website, categories, aliases: [], alt: [], ...data,
 })
 
-export const TOOLS = [
+const RAW_TOOLS = [
   // ===== Assistants =====
   t('chatgpt', 'ChatGPT', '🤖', 'https://chatgpt.com', ['ai-assistants', 'ai-search-tools', 'ai-productivity-tools'], {
     tagline: 'OpenAI’s flagship AI assistant for writing, brainstorming, coding, web search and everyday Q&A.',
@@ -898,6 +901,20 @@ export const TOOLS = [
     aliases: ['MiniMax AI'],
   }),
 ]
+
+export function applyToolVerification(tool) {
+  const verification = TOOL_VERIFICATION[tool.slug]
+  if (!verification) return tool
+  return {
+    ...tool,
+    ...(verification.changes || {}),
+    lastVerified: verification.lastVerified,
+    verificationSummary: verification.verificationSummary,
+    verificationSources: verification.verificationSources || [],
+  }
+}
+
+export const TOOLS = RAW_TOOLS.map(applyToolVerification)
 
 export const PRICING_NOTE = 'Pricing and free-tier limits change frequently. Figures above are indicative — confirm current plans on the official website.'
 

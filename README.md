@@ -23,6 +23,8 @@ cp .env.example .env.local   # 可选：按需填值，页面空值可跑
 npm run dev      # 本地开发
 npm run check    # 离线自检（不联网不碰 DB）
 npm run build    # 生产构建
+npm run refresh:tools -- --slugs=chatgpt   # 工具证据 dry-run（联网；需 Tavily + 模型 Key）
+npm run refresh:tools -- --limit=10 --write  # 校验后写入工具证据，随后审查 diff + check/build
 ```
 
 ## 自动化

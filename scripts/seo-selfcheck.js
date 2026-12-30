@@ -1,6 +1,6 @@
 /**
  * SEO 引擎自检：node scripts/seo-selfcheck.js
- * 不联网、不碰 DB：验证时间预算 / 标题兜底 / 模型质量 / 多 Key / API 持久化 / 免费 API 解析 / 实时检索 / 搜索型选题 / 语义去重 / 证据包 / 旧文刷新 / 每日配比 / 返佣守卫 / 文章配图 / 决策评审 / 每日决策题。
+ * 不联网、不碰 DB：验证时间预算 / 标题兜底 / 模型质量 / 多 Key / API 持久化 / 免费 API 解析 / 实时检索 / 搜索型选题 / 语义去重 / 证据包 / 旧文刷新 / 工具官方证据 / 每日配比 / 返佣守卫 / 文章配图 / 决策评审 / 每日决策题。
  */
 import assert from 'node:assert'
 
@@ -268,6 +268,62 @@ assert.equal(toolUrl('Runway', 'https://runwayml.com'), 'https://runwayml.com')
 TOOL_AFFILIATE['Runway'] = 'https://runwayml.com/?via=test'
 try { assert.equal(toolUrl('Runway', 'https://runwayml.com'), 'https://runwayml.com/?via=test') }
 finally { delete TOOL_AFFILIATE['Runway'] }
+
+// 7b) 工具证据刷新：官方域名、HTML 清洗、原文摘录校验、字段合并与持久数据合法性
+const {
+  htmlToText, isOfficialUrl, buildToolEvidencePrompt, validateToolClaims, buildVerifiedToolUpdate, collectOfficialSources,
+} = await import('../src/lib/seo/toolRefresh.js')
+const { TOOL_VERIFICATION } = await import('../src/lib/toolVerification.js')
+const { TOOLS: VERIFIED_TOOLS, applyToolVerification } = await import('../src/lib/toolsData.js')
+const chatgptTool = VERIFIED_TOOLS.find(tool => tool.slug === 'chatgpt')
+assert.equal(isOfficialUrl('https://openai.com/chatgpt/pricing', chatgptTool), true)
+assert.equal(isOfficialUrl('https://openai.com.evil.example/pricing', chatgptTool), false)
+assert.equal(htmlToText('<style>x</style><p>Plus costs <b>$20</b>.</p><script>bad()</script>'), 'Plus costs $20 .')
+const officialText = 'ChatGPT Plus is available for $20 per month. The Free plan includes limited access to messages and tools.'
+const officialSources = [{ url: 'https://openai.com/pricing', text: officialText }]
+const validClaimsJson = JSON.stringify({ claims: [
+  { field: 'pricingSummary', value: 'Free plan with limited access; Plus is $20/month.', source_url: 'https://openai.com/pricing', evidence: 'ChatGPT Plus is available for $20 per month.' },
+  { field: 'feature', value: 'Free plan includes limited messages and tools', source_url: 'https://openai.com/pricing', evidence: 'The Free plan includes limited access to messages and tools.' },
+  { field: 'feature', value: 'Second verified feature', source_url: 'https://openai.com/pricing', evidence: 'The Free plan includes limited access to messages and tools.' },
+  { field: 'pricingModel', value: 'Freemium', source_url: 'https://openai.com/pricing', evidence: 'This excerpt is not present in the official source.' },
+  { field: 'hasFreeTier', value: 'yes', source_url: 'https://openai.com/pricing', evidence: 'The Free plan includes limited access to messages and tools.' },
+] })
+const checkedClaims = validateToolClaims(validClaimsJson, chatgptTool, officialSources)
+assert.equal(checkedClaims.valid.length, 3)
+assert.equal(checkedClaims.rejected, 2)
+const verifiedUpdate = buildVerifiedToolUpdate(chatgptTool, checkedClaims.valid, { now: new Date('2026-12-30T00:00:00Z') })
+assert.equal(verifiedUpdate.lastVerified, '2026-12-30')
+assert.equal(verifiedUpdate.changes.pricingSummary, 'Free plan with limited access; Plus is $20/month.')
+assert.equal(verifiedUpdate.changes.features.length, 2)
+assert.ok(buildToolEvidencePrompt(chatgptTool, officialSources).includes('copied verbatim'))
+const geminiTool = VERIFIED_TOOLS.find(tool => tool.slug === 'gemini')
+const consumerPlanText = 'Google AI Pro includes Gemini app access with higher limits and premium features. '.repeat(3)
+const geminiSources = await collectOfficialSources(geminiTool, {
+  limit: 2,
+  search: async () => [
+    { url: 'https://aistudio.google.com/docs/pricing', title: 'Gemini API pricing', content: 'API pricing content. '.repeat(20) },
+    { url: 'https://one.google.com/explore-plan', title: 'Google AI Pro plans', content: consumerPlanText },
+  ],
+  fetchImpl: async () => ({ ok: false }),
+})
+assert.ok(geminiSources.some(source => source.url === 'https://one.google.com/explore-plan'))
+assert.ok(!geminiSources.some(source => source.url.includes('aistudio.google.com')))
+TOOL_VERIFICATION.chatgpt = verifiedUpdate
+try {
+  const merged = applyToolVerification({ ...chatgptTool, pricingSummary: 'old' })
+  assert.equal(merged.pricingSummary, verifiedUpdate.changes.pricingSummary)
+  assert.equal(merged.lastVerified, '2026-12-30')
+  assert.equal(merged.verificationSources.length, 1)
+} finally {
+  delete TOOL_VERIFICATION.chatgpt
+}
+for (const [slug, verification] of Object.entries(TOOL_VERIFICATION)) {
+  const tool = VERIFIED_TOOLS.find(item => item.slug === slug)
+  assert.ok(tool, `Unknown verified tool slug: ${slug}`)
+  assert.ok(/^\d{4}-\d{2}-\d{2}$/.test(verification.lastVerified), slug)
+  assert.ok(verification.verificationSources.length > 0, slug)
+  for (const source of verification.verificationSources) assert.ok(isOfficialUrl(source.url, tool), `${slug}: ${source.url}`)
+}
 
 // 8) 检索 + 多 Key 端到端（mock fetch）：Tavily 资料进入提示词，主 Key 402 后换 Key 成功
 const originalFetch = globalThis.fetch

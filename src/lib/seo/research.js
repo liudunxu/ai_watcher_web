@@ -17,9 +17,9 @@ export function formatResearchResults(results, { limit = 5, snippetChars = 700 }
   }).filter(Boolean).join('\n\n')
 }
 
-export async function searchTavily(query, { maxResults = 5, snippetChars = 700 } = {}) {
+export async function searchTavilyResults(query, { maxResults = 5 } = {}) {
   const apiKey = process.env.TAVILY_API_KEY
-  if (!apiKey || !String(query || '').trim()) return ''
+  if (!apiKey || !String(query || '').trim()) return []
   try {
     const res = await fetch('https://api.tavily.com/search', {
       method: 'POST',
@@ -36,12 +36,21 @@ export async function searchTavily(query, { maxResults = 5, snippetChars = 700 }
     })
     if (!res.ok) {
       console.warn('[Research] Tavily 搜索失败:', res.status)
-      return ''
+      return []
     }
     const data = await res.json()
-    return formatResearchResults(data.results, { limit: maxResults, snippetChars })
+    return (data.results || []).map(result => ({
+      url: safeUrl(result?.url),
+      title: String(result?.title || '').replace(/\s+/g, ' ').trim().slice(0, 200),
+      content: String(result?.content || '').replace(/\s+/g, ' ').trim(),
+    })).filter(result => result.url && result.title)
   } catch (error) {
     console.warn('[Research] Tavily 搜索失败(忽略):', error?.message)
-    return ''
+    return []
   }
+}
+
+export async function searchTavily(query, { maxResults = 5, snippetChars = 700 } = {}) {
+  const results = await searchTavilyResults(query, { maxResults })
+  return formatResearchResults(results, { limit: maxResults, snippetChars })
 }

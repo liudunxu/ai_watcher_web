@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import FaqList from '../../../components/tools/FaqList'
+import VerificationNote from '../../../components/tools/VerificationNote'
 import FAQSchema from '../../../components/FAQSchema'
 import RelatedTools from '../../../components/RelatedTools'
 import { AdBanner } from '../../../components/Ads'
@@ -217,6 +218,7 @@ export default function ComparisonDetailPage({ params }) {
             </table>
           </div>
           <p className="text-white/45 text-xs mt-3">{PRICING_NOTE}</p>
+          <VerificationNote tools={[A, B]} className="mt-3" />
         </section>
 
         <AdBanner placement="article" className="mb-10" />

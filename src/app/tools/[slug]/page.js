@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import ToolCard from '../../../components/tools/ToolCard'
 import FaqList from '../../../components/tools/FaqList'
+import VerificationNote from '../../../components/tools/VerificationNote'
 import FAQSchema from '../../../components/FAQSchema'
 import RelatedTools from '../../../components/RelatedTools'
 import { AdBanner } from '../../../components/Ads'
@@ -166,6 +167,7 @@ export default function ToolDetailPage({ params }) {
           </div>
           <p className="text-white/80 text-sm leading-relaxed mb-2">{tool.pricingSummary}</p>
           <p className="text-white/45 text-xs">{PRICING_NOTE}</p>
+          <VerificationNote tools={[tool]} className="mt-3" />
         </section>
 
         <section className="mb-8">
