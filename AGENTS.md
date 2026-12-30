@@ -62,8 +62,8 @@ src/
 - **线上触发会写真实数据**（发文章/发邮件）：agent 默认只在本地跑 lint/check/build，不擅自操作生产。
 
 ## 内容引擎（/api/seo/cron）
-- 每日 07:00 主跑 + 08:00 / 10:00 / 14:00 补位，合计**每日 3 次发布/更新**（`SEO_DAILY_COUNT` 可调）：默认先用证据包刷新 1 篇最旧商业文章（`SEO_REFRESH_PER_DAY=1`，0 = 关闭），其余发新稿；热点新稿最多 1 篇（`SEO_NEWS_PER_DAY` 可调，0 = 关闭热点）。刷新复用原 `article_id/page_path` 并计入当日目标；补位按「当日已发布/更新」扣减，Redis 并发锁防撞车，自适应时间预算（不超 300s 函数上限）。
-- 免费选题源（全部免新 Key，单源失败自动跳过）：**Google Trends US 热搜 RSS**（真实搜索词，仅标题/关联新闻命中 AI 才保留，命中后优先首槽）+ **Google News RSS**（8 组实体/高意图英文查询）+ **Google Autocomplete 联想词**（对比/价格/替代/教程种子按小时轮转，常青池 <40 词时自动补 `AI搜索意图` 词，过滤 no-filter/破解/login/reddit/低 CPC 地区词）+ Hacker News（front_page + 48h 内 ≥30 分高热度 AI 故事）+ **Hugging Face 7 日热度模型**（去 GGUF/去审查重复版，关键词取模型名）+ **Product Hunt AI 新品** + GitHub + GDELT（标题过 AI 过滤）。中文媒体热榜（newsnow/36氪/财联社）与纯最新 arXiv 论文已退出默认热点池（中文整句标题曾原样进词库、论文标题搜索量极低）。按来源轮转取题，Google Trends 优先。Tavily Basic 复用 `TAVILY_API_KEY` 补实时来源（每次 1 credit，免费 1000/月；`keyword===targetQuery` 只搜一次）；`/github-rank` 用 GitHub Search API，`GITHUB_TOKEN` 可选。
+- 每日 07:00 主跑 + 08:00 / 10:00 / 14:00 / 16:00 / 18:00 补位，合计**每日 3 次发布/更新**（`SEO_DAILY_COUNT` 可调）：默认先用证据包刷新 1 篇最旧商业文章（`SEO_REFRESH_PER_DAY=1`，0 = 关闭），其余发新稿；热点新稿默认最多 2 篇（`SEO_NEWS_PER_DAY=2`，0 = 关闭），**12:00 UTC 前窗口目标为 2 次，预留第 3 次给下午突发热点**，热点不足由常青词补位。刷新复用原 `article_id/page_path` 并计入当日目标；补位按「当日已发布/更新」扣减，Redis 并发锁防撞车，自适应时间预算（不超 300s 函数上限）。
+- 免费选题源（全部免新 Key，单源失败自动跳过）：**Google Trends US 热搜 RSS**（真实搜索词，仅标题/关联新闻命中 AI 才保留，命中后优先首槽）+ **Google News RSS**（8 组实体/高意图英文查询）+ **Google Autocomplete 联想词**（对比/价格/替代/教程种子按小时轮转，常青池 <40 词时自动补 `AI搜索意图` 词，过滤 no-filter/破解/login/reddit/低 CPC 地区词）+ Hacker News（front_page + 48h 内 ≥30 分高热度 AI 故事）+ **Hugging Face 7 日热度模型**（去 GGUF/去审查重复版，关键词取模型名）+ **Product Hunt AI 新品** + GitHub + GDELT（标题过 AI 过滤）。中文媒体热榜（newsnow/36氪/财联社）与纯最新 arXiv 论文已退出默认热点池（中文整句标题曾原样进词库、论文标题搜索量极低）。按来源轮转取题，Google Trends 优先；组内按 `trendScore` 排序（搜索量、48h 时效、来源、商业意图、一手链接），健康摘要 `trendPicks` 暴露前三候选及热度。热点正文用 breaking-trend 模板（发生了什么/实际影响/已确认与未知/后续关注点），不写通用百科填充。Tavily Basic 复用 `TAVILY_API_KEY` 补实时来源（每次 1 credit，免费 1000/月；`keyword===targetQuery` 只搜一次）；`/github-rank` 用 GitHub Search API，`GITHUB_TOKEN` 可选。
 - OpenRouter **动态选取当前可用免费模型，勿写死模型名**（免费模型会轮换下线）；按历史与本次成功次数及 H1/篇幅/结构质量分排序，成功且质量高的优先；单次调用 30s 预算内尽量多试，同一次运行里刚失败过的模型不重复试。免费模型全失败后走付费 failover：MiniMax Token Plan（`MINIMAX_API_KEY`，用其托管的 `DeepSeek-Flash`）→ DeepSeek 官方平台（`DEEPSEEK_API_KEY`，`deepseek-flash` = DeepSeek-V4.1-Flash），均为 OpenAI 兼容接口，未配置自动跳过；付费兜底请求显式关闭 thinking（`thinking.type=disabled` + `reasoning_effort=none`），防止推理 token 烧光 `max_tokens` 只回空 content。摘要里以 `提供方/模型` 计数。cron 会把函数剩余时间传给生成器：时间不够时免费尝试预算收敛到 0、评审跳过，避免被平台强杀。
 - API 持久化：`seo/telemetry.js` 用 Redis 保存模型评分快照（7 天 TTL）和账号冷却（按错误类型自动过期）；Supabase `api_call_logs` 保存脱敏调用记录，调度读取近 7 天历史。存储失败自动降级，不存密钥、提示词或正文；首次启用执行 `scripts/api-call-logs.sql` 并配置 `SUPABASE_SERVICE_ROLE_KEY`，未配置时仅 Redis 生效。
 - 多 Key：`OPENROUTER_API_KEY` 保留主 Key，可选 `OPENROUTER_API_KEYS` 配置额外已有 Key（逗号/空白分隔）；401/402、预算 403、OpenRouter 平台 429 自动换 Key并记录冷却，模型自身错误换模型；健康摘要 `accounts` 只暴露账号序号。
@@ -75,7 +75,7 @@ src/
 - 决策评审与发布管线：`seo/review.js` 评审标题、无来源具体数据风险、AI 主题相关性、搜索意图满足度、原创价值、商业意图与返佣位（Decisions 失败/额度不足走 MiniMax/DeepSeek 兜底评审，不阻塞）。**`inventedRisk >= 0.8`（`pipeline.js` `MAX_INVENTED_RISK`）直接拦截发布（code `invented-claims`）**，`intentSatisfaction < 0.55` 拦截空泛/偏题稿。配图前先完成评审与发布级校验以省生图额度；**同一 `keyword` 重生成与证据刷新均复用原 `article_id`/`page_path`**，避免换 URL 产生 404。发布即推 IndexNow + sitemap + SSR。
 - 配图：按正文 `![alt](gen:N)` 占位符生成插画并上传 Supabase Storage 公开 bucket `article-images`（先执行 `scripts/article-images-bucket.sql`，上传需 `SUPABASE_SERVICE_ROLE_KEY`）。生图源顺序：Cloudflare Workers AI（`CF_ACCOUNT_ID`/`CF_API_TOKEN`，每日 1 万 Neurons 免费）→ MiniMax `image-01`（复用 `MINIMAX_API_KEY`，HTTP 200 但 `base_resp` 非 0 也算失败）→ picsum。MiniMax 返回的 CDN 图先下载再托管，**不热链外部图片**（模型写出的 Unsplash/Pexels 链接一律替换）。每个图位的去向与失败原因写进 cron 摘要 `images`（`generated` / `fallback` / `errors`，如 `minimax: Bucket not found` 或 `picsum: 未配置生图凭证`），全回落 picsum 时不用翻 Vercel 日志就能定位。
 - 社媒文案（X/Reddit/HN）只在 `/seo` 后台按需生成 + 一键复制，**人工发布，不自动发帖**（防封号）。公开文章页**禁止挂载**中文管理工具条（重新生成/社媒文案/公众号同步等），管理操作统一走受鉴权保护的后台。
-- 可观测性：`/api/health` 的 `lastCronSummary`（`dailyTotal` / `skipped` 原因 / `pendingTotal` 原始余量 / `pendingUsable` 可用常青余量 / `addedKeywords` Autocomplete 补词数 / `qualityRejected` 评审拦截数 / `offTopic` 离题拦截数 / `dedup` 语义去重 / `refresh` 旧文刷新 / 每篇 `evidence` 状态与证据数 / 模型表现），巡检不用翻 Vercel 日志。
+- 可观测性：`/api/health` 的 `lastCronSummary`（`dailyTotal` / `windowTarget` 当前时段目标 / `skipped` 原因（含 `window-target-met`）/ `pendingTotal` 原始余量 / `pendingUsable` 可用常青余量 / `addedKeywords` Autocomplete 补词数 / `qualityRejected` 评审拦截数 / `offTopic` 离题拦截数 / `dedup` 语义去重 / `refresh` 旧文刷新 / `trendPicks` 热点评分 / 每篇 `evidence` 状态与证据数 / 模型表现），巡检不用翻 Vercel 日志。
 
 ## 页面收录与 SEO 防线（改页面必守）
 - **根 `getMetadata()` 不得写死 `canonical`/`hreflang`/`robots`**（曾把 `/ai`、`/maic` 等一堆页 canonical 到首页，并与 404 输出两条冲突 robots）；子页在自身 `metadata.alternates.canonical` 声明自引用 canonical。
@@ -89,7 +89,7 @@ src/
 
 ## 自动化（Vercel Cron，见 vercel.json）
 - `/api/health` 每日 06:00 UTC：云服务保活 + 报告 `lastCronRun` / `lastCronSummary` / `lastNewsletter`
-- `/api/seo/cron` 每日 07:00 / 08:00 / 10:00 / 14:00 UTC：见上节（跑满当日目标后自动跳过，几乎零成本）
+- `/api/seo/cron` 每日 07:00 / 08:00 / 10:00 / 14:00 / 16:00 / 18:00 UTC：见上节（跑满当前时段或当日目标后自动跳过，几乎零成本）
 - `/api/newsletter` 每周一 09:00 UTC：近 7 天文章摘要发订阅者（Resend，未配 key 自动跳过）
 - `/api/decision/daily` 每日 06:30 UTC（在文章生成前运行）：生成一道唯一最优解井字棋题，两个免费决策模型各投票一次，结果存 Redis 90 天；`/ai-decision` 展示概率与近 14 天成绩，访客操作不调用模型。`DECISION_PUZZLE_MODELS` / `DECISION_PUZZLE_RESERVE` 可调。
 - 外部定时巡检 09:15 UTC：检查文章/云服务/广告位，异常才提醒（非 Vercel cron）

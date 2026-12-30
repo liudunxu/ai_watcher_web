@@ -439,6 +439,9 @@ try {
   assert.ok(completionPrompt.includes('Refresh mode'))
   assert.ok(completionPrompt.includes('Differentiated search intent'))
   assert.ok(completionPrompt.includes('regional taxes and annual billing'))
+  await generateSEOArticle('OpenAI launches GPT-5.2', 'Topic headline: OpenAI launches GPT-5.2\nTarget search query: GPT-5.2', { targetQuery: 'GPT-5.2' })
+  assert.ok(completionPrompt.includes('Breaking trend format'))
+  assert.ok(completionPrompt.includes('confirmed facts from unknowns'))
 
   // keyword 与 targetQuery 相同时只调一次 Tavily，节省搜索 credits
   const sameQueryBefore = tavilyQueries.length
@@ -601,7 +604,7 @@ assert.equal(toSearchPhrase('阿里发布世界模型HappyOyster1.5'), 'HappyOys
 assert.equal(toSearchPhrase('Why AI agents are overhyped'), '') // 抽不出实体就别硬凑
 assert.equal(toSearchPhrase(''), '')
 
-const { interleaveBySource, parseNewsnowTime } = await import('../src/lib/seo/trends.js')
+const { interleaveBySource, parseNewsnowTime, parseSearchVolume, trendScore } = await import('../src/lib/seo/trends.js')
 assert.equal(parseNewsnowTime({ pubDate: 1797417785000 }), 1797417785000) // 毫秒数字（财联社）
 assert.equal(parseNewsnowTime({ pubDate: '2026-12-16 18:35:19' }), Date.parse('2026-12-16 18:35:19')) // 字符串（IT之家）
 assert.equal(parseNewsnowTime({ extra: { date: 1797417785000 } }), 1797417785000)
@@ -620,6 +623,17 @@ const prioritized = interleaveBySource([
   { title: 'g1', group: 'Google Trends', publishedAt: 1 },
 ], 2, { priorityGroups: ['Google Trends'] })
 assert.equal(prioritized[0].title, 'g1') // 真实热搜优先抢首槽
+assert.equal(parseSearchVolume('50K+ searches (Google Trends US)'), 50_000)
+assert.equal(parseSearchVolume('1.2M+ searches'), 1_200_000)
+assert.equal(parseSearchVolume('100 points'), 0)
+assert.ok(Number.isFinite(trendScore({ title: 'AI news', publishedAt: 'invalid' })))
+const hotNow = Date.parse('2026-12-30T12:00:00Z')
+const highHeat = { title: 'OpenAI pricing', group: 'Google Trends', heat: '500K+ searches', publishedAt: hotNow - 3600_000, url: 'https://example.com/hot', trendScore: 0 }
+highHeat.trendScore = trendScore(highHeat, hotNow)
+const lowHeat = { title: 'OpenAI review', group: 'Google Trends', heat: '1K+ searches', publishedAt: hotNow - 3600_000, url: 'https://example.com/low', trendScore: 0 }
+lowHeat.trendScore = trendScore(lowHeat, hotNow)
+assert.ok(highHeat.trendScore > lowHeat.trendScore)
+assert.deepEqual(interleaveBySource([lowHeat, highHeat], 2, { scored: true }).map(item => item.title), ['OpenAI pricing', 'OpenAI review'])
 
 // 9b) 搜索型关键词质量门：英文、有 AI 意图、无垃圾/导航/低 CPC 修饰词；中文新闻标题绝不直接入词库
 const {
@@ -644,10 +658,11 @@ assert.ok(!/[\u4e00-\u9fff]/.test(modelCnCandidate.keyword))
 
 const newsCandidate = buildNewsCandidate({
   title: 'OpenAI unveils GPT-5.2 with a new reasoning mode',
-  source: 'Example Tech', url: 'https://tech.example.com/openai-gpt-5-2', publishedAt: Date.UTC(2026, 11, 24), relevant: true,
+  source: 'Example Tech', url: 'https://tech.example.com/openai-gpt-5-2', publishedAt: Date.UTC(2026, 11, 24), relevant: true, trendScore: 88,
 })
 assert.equal(newsCandidate.keyword, 'OpenAI unveils GPT-5.2 with a new reasoning mode') // 保留通顺英文话题供检索与去重
 assert.equal(newsCandidate.targetQuery, 'GPT-5.2') // 搜索焦点是干净的实体+版本词
+assert.equal(newsCandidate.trendScore, 88)
 assert.ok(!containsCjkForTest(newsCandidate.keyword))
 const noEntityNews = buildNewsCandidate({ title: 'How AI agents are changing small business bookkeeping workflows', relevant: true })
 assert.equal(noEntityNews.targetQuery, '') // 抽不出实体时留空，走整句话题安全模板
@@ -799,11 +814,18 @@ assert.ok(buildRefreshMaterial({ title: 'Old AI title', generated_at: '2026-01-0
 assert.deepEqual(resolveArticleIdentity({ article_id: 'old123', page_path: '/article/old123' }, 'new999'), { articleId: 'old123', pagePath: '/article/old123' })
 assert.deepEqual(resolveArticleIdentity(null, 'new999'), { articleId: 'new999', pagePath: '/article/new999' })
 
-const { dailyNewsQuota, buildDailyQueue } = await import('../src/lib/seo/mix.js')
+const { dailyNewsQuota, buildDailyQueue, dailyWindowTarget } = await import('../src/lib/seo/mix.js')
 assert.equal(dailyNewsQuota({ perDay: 1, doneToday: 0, remaining: 3 }), 1)
 assert.equal(dailyNewsQuota({ perDay: 1, doneToday: 1, remaining: 2 }), 0)
 assert.equal(dailyNewsQuota({ perDay: 2, doneToday: 1, remaining: 1 }), 1)
 assert.equal(dailyNewsQuota({ perDay: 1, doneToday: 0, remaining: 0 }), 0)
+assert.equal(dailyNewsQuota({ perDay: 2, doneToday: 0, remaining: 2, hour: 7 }), 1) // 上午只能抢 1 篇热点
+assert.equal(dailyNewsQuota({ perDay: 2, doneToday: 1, remaining: 1, hour: 14 }), 1) // 下午释放第 2 篇热点
+assert.equal(dailyNewsQuota({ perDay: 2, doneToday: 0, remaining: 2, hour: 14 }), 2)
+assert.equal(dailyWindowTarget({ dailyCount: 3, newsPerDay: 2, hour: 7 }), 2) // 上午给下午突发热点预留 1 篇
+assert.equal(dailyWindowTarget({ dailyCount: 3, newsPerDay: 2, hour: 14 }), 3)
+assert.equal(dailyWindowTarget({ dailyCount: 3, newsPerDay: 1, hour: 7 }), 3) // 未启用双热点时不预留
+assert.equal(dailyWindowTarget({ dailyCount: 2, newsPerDay: 2, hour: 7 }), 2)
 const queue = buildDailyQueue({
   newsCandidates: [{ keyword: 'news1' }, { keyword: 'news2' }],
   pending: [{ keyword: 'kw1' }, { keyword: 'news1' }, { keyword: 'kw2' }],

@@ -4,7 +4,7 @@ import { redis } from '../../../../lib/redis'
 import { generateAndSaveArticle } from '../../../../lib/seo/pipeline'
 import { fetchTrendingTopics } from '../../../../lib/seo/trends'
 import { fetchAutocompleteKeywords } from '../../../../lib/seo/sources'
-import { buildDailyQueue, dailyNewsQuota } from '../../../../lib/seo/mix'
+import { buildDailyQueue, dailyNewsQuota, dailyWindowTarget } from '../../../../lib/seo/mix'
 import { buildNewsCandidate, buildNewsMaterial, partitionPendingRows, pickAutocompleteSeeds } from '../../../../lib/seo/topics'
 import { loadKeywordContexts, saveKeywordContexts } from '../../../../lib/seo/context'
 import { canStartAnother } from '../../../../lib/seo/budget'
@@ -17,9 +17,9 @@ export const maxDuration = 300
 
 // 每日生成篇数：默认 3，可用 SEO_DAILY_COUNT 覆盖（上限 5，防函数超时/费用失控）
 const DAILY_COUNT = Math.min(Math.max(parseInt(process.env.SEO_DAILY_COUNT || '3', 10) || 3, 1), 5)
-// 每日热点文章上限：默认 1 篇，其余用存量搜索意图关键词补齐（SEO_NEWS_PER_DAY 可调，0 = 关闭热点）
+// 每日热点文章上限：默认 2 篇（上午 1 篇 + 下午预留 1 篇），其余用存量搜索意图关键词补齐（SEO_NEWS_PER_DAY 可调，0 = 关闭热点）
 const parsedNewsPerDay = parseInt(process.env.SEO_NEWS_PER_DAY ?? '', 10)
-const NEWS_PER_DAY = Number.isNaN(parsedNewsPerDay) ? 1 : Math.min(Math.max(parsedNewsPerDay, 0), DAILY_COUNT)
+const NEWS_PER_DAY = Number.isNaN(parsedNewsPerDay) ? 2 : Math.min(Math.max(parsedNewsPerDay, 0), DAILY_COUNT)
 // 每日优先用证据包刷新一篇商业旧文；SEO_REFRESH_PER_DAY=0 可关闭，更新复用原 URL。
 const parsedRefreshPerDay = parseInt(process.env.SEO_REFRESH_PER_DAY ?? '', 10)
 const REFRESH_PER_DAY = Number.isNaN(parsedRefreshPerDay) ? 1 : Math.min(Math.max(parsedRefreshPerDay, 0), 1)
@@ -88,7 +88,7 @@ export async function GET(request) {
   const now = new Date().toISOString()
   const today = now.split('T')[0]
 
-  // 并发锁：主 cron(07:00) 与各补位 cron(08:00/10:00/14:00) 或手动触发撞车时只跑一个，
+  // 并发锁：主 cron(07:00) 与各补位 cron(08:00/10:00/14:00/16:00/18:00) 或手动触发撞车时只跑一个，
   // 避免重复消耗关键词/免费模型额度。Redis 故障时放行，保持原有可用性。
   try {
     const locked = await redis.set('seo:cron:lock', now, { nx: true, ex: maxDuration + 20 })
@@ -101,8 +101,8 @@ export async function GET(request) {
   try {
     // 热实例会复用模块状态：每次运行先清零，否则摘要里的模型统计/计时会带上上一次请求的数据
     resetRunState()
-    // 0) 每日目标按「今天(UTC)已发布篇数」扣减：主跑 + 补位合计不超 DAILY_COUNT。
-    // 单篇含重试约 2 分钟，300s 内常只落 2 篇，后续补位 cron 负责补齐第 3 篇。
+    // 0) 每日目标按「今天(UTC)已发布/更新」扣减；默认上午最多完成 2 次，给下午突发热点预留 1 次。
+    // 单篇含重试约 2 分钟，300s 内常只落 2 篇，后续补位 cron 负责补齐。
     const { count: doneToday, error: doneCountError } = await supabase
       .from('seo_articles')
       .select('article_id', { count: 'exact', head: true })
@@ -112,10 +112,12 @@ export async function GET(request) {
       await saveSummary({ target: DAILY_COUNT, generated: 0, skipped: 'db-error', error: sanitizeError(doneCountError.message) })
       return NextResponse.json({ success: false, error: doneCountError.message }, { status: 500 })
     }
-    const remaining = DAILY_COUNT - (doneToday || 0)
+    const windowTarget = dailyWindowTarget({ dailyCount: DAILY_COUNT, newsPerDay: NEWS_PER_DAY, hour: new Date(now).getUTCHours() })
+    const remaining = windowTarget - (doneToday || 0)
     if (remaining <= 0) {
-      await saveSummary({ target: DAILY_COUNT, generated: 0, skipped: 'daily-target-met', doneToday, dailyTotal: doneToday })
-      return NextResponse.json({ success: true, skipped: 'daily target met', doneToday })
+      const reason = (doneToday || 0) >= DAILY_COUNT ? 'daily-target-met' : 'window-target-met'
+      await saveSummary({ target: DAILY_COUNT, windowTarget, generated: 0, skipped: reason, doneToday, dailyTotal: doneToday })
+      return NextResponse.json({ success: true, skipped: reason, doneToday, windowTarget })
     }
 
     // 每日旧文刷新配额：优先最久未更新的商业意图文章，Redis 记录防止补位 cron 重复刷新多篇。
@@ -156,7 +158,7 @@ export async function GET(request) {
       await saveSummary({ target: DAILY_COUNT, generated: 0, skipped: 'db-error', error: sanitizeError(newsCountError.message), dailyTotal: doneToday || 0 })
       return NextResponse.json({ success: false, error: newsCountError.message }, { status: 500 })
     }
-    const newsQuota = dailyNewsQuota({ perDay: NEWS_PER_DAY, doneToday: newsDoneToday || 0, remaining })
+    const newsQuota = dailyNewsQuota({ perDay: NEWS_PER_DAY, doneToday: newsDoneToday || 0, remaining, hour: new Date(now).getUTCHours() })
 
     // 发现与清洗也计入 300s 总预算：放在计时起点之前取时间，后面统一用同一个 startedAt。
     const startedAt = Date.now()
@@ -182,7 +184,7 @@ export async function GET(request) {
     const contexts = await loadKeywordContexts(hotKeywords)
     const initialPartition = partitionPendingRows(pendingRows || [], { contexts, now: Date.now() })
     const skippedPending = initialPartition.skipped
-    let hotCandidates = initialPartition.hot.map(({ userContent, targetQuery, keyword }) => ({ keyword, targetQuery, userContent }))
+    let hotCandidates = initialPartition.hot.map(({ userContent, targetQuery, keyword, heat, trendScore }) => ({ keyword, targetQuery, userContent, heat, trendScore }))
     let evergreenPool = initialPartition.evergreen.map(({ keyword }) => ({ keyword }))
     const hotPoolKeys = new Set(hotCandidates.map(c => c.keyword.toLowerCase()))
 
@@ -223,7 +225,7 @@ export async function GET(request) {
           const key = c.keyword.toLowerCase()
           if (hotPoolKeys.has(key)) continue
           hotPoolKeys.add(key)
-          hotCandidates.push({ keyword: c.keyword, targetQuery: c.targetQuery, userContent: buildNewsMaterial(c) })
+          hotCandidates.push({ keyword: c.keyword, targetQuery: c.targetQuery, userContent: buildNewsMaterial(c), heat: c.heat, trendScore: c.trendScore })
         }
         trendDiag = `热点源${trends.length}条→合规英文选题${freshCandidates.length}个，新入队${addedTrends}个`
       } else {
@@ -268,6 +270,7 @@ export async function GET(request) {
       }
     }
     trendDiag = `${trendDiag}；可用常青词${evergreenPool.length}个（新补${addedKeywords}个），过滤无效/陈旧/无上下文pending ${skippedPending}个`
+    const trendPicks = hotCandidates.slice(0, 3).map(item => ({ keyword: item.keyword, heat: item.heat || '', score: item.trendScore || 0 }))
 
     // 热点严格受 newsQuota 截断（旧 pending 热点同样计入配额，不再从普通 pending 通道绕过）；常青词按意图分排序。
     const baseQueue = buildDailyQueue({ newsCandidates: hotCandidates, pending: evergreenPool, newsQuota, remaining, spare: SPARE })
@@ -291,7 +294,7 @@ export async function GET(request) {
 
     if (queue.length === 0) {
       const reason = baseQueue.length ? 'duplicate-intent' : 'no-pending-keywords'
-      await saveSummary({ target: DAILY_COUNT, generated: 0, skipped: reason, pendingTotal: pendingTotal ?? 0, pendingUsable: evergreenPool.length, dailyTotal: doneToday || 0, addedTrends, addedKeywords, dedup: dedupSummary })
+      await saveSummary({ target: DAILY_COUNT, windowTarget, generated: 0, skipped: reason, pendingTotal: pendingTotal ?? 0, pendingUsable: evergreenPool.length, dailyTotal: doneToday || 0, addedTrends, addedKeywords, dedup: dedupSummary })
       return NextResponse.json({ success: true, skipped: reason, addedTrends, addedKeywords, dedup: dedupSummary })
     }
     const results = []
@@ -375,6 +378,7 @@ export async function GET(request) {
 
     await saveSummary({
       target: DAILY_COUNT,
+      windowTarget,
       generated,
       attempted: results.length,
       skipped,
@@ -385,6 +389,7 @@ export async function GET(request) {
       addedTrends,
       addedKeywords,
       trendDiag,
+      trendPicks,
       newsPerDay: NEWS_PER_DAY,
       newsDoneToday: newsDoneToday || 0,
       newsQuota,
@@ -412,7 +417,7 @@ export async function GET(request) {
       preferredModel: process.env.OPENROUTER_MODEL || null,
     })
 
-    return NextResponse.json({ success: generated > 0, generated, target: remaining, dailyTarget: DAILY_COUNT, dailyTotal: (doneToday || 0) + generated, addedTrends, trendDiag, newsQuota, skipped, dedup: dedupSummary, refresh: { target: REFRESH_PER_DAY, completed: refreshedKeywords.length }, results })
+    return NextResponse.json({ success: generated > 0, generated, target: remaining, windowTarget, dailyTarget: DAILY_COUNT, dailyTotal: (doneToday || 0) + generated, addedTrends, trendDiag, newsQuota, skipped, dedup: dedupSummary, refresh: { target: REFRESH_PER_DAY, completed: refreshedKeywords.length }, results })
   } catch (error) {
     console.error('[SEO Cron] 生成失败:', error)
     await saveSummary({ target: DAILY_COUNT, generated: 0, skipped: 'exception', error: sanitizeError(error?.message) })

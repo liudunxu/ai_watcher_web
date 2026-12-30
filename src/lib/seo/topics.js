@@ -91,6 +91,7 @@ export function buildNewsCandidate(topic) {
     summary: String(topic.summary || '').trim().slice(0, 1200),
     publishedAt: topic.publishedAt || null,
     heat: String(topic.heat || '').trim(),
+    trendScore: Number(topic.trendScore) || 0,
     kind: topic.kind || 'news',
   }
 }
@@ -160,6 +161,8 @@ export function partitionPendingRows(rows = [], { contexts = new Map(), now = Da
         keyword,
         targetQuery: item.targetQuery,
         userContent: buildNewsMaterial(item),
+        heat: ctx.heat || '',
+        trendScore: Number(ctx.trendScore) || 0,
         _ts: row.created_at ? Date.parse(row.created_at) || 0 : 0,
       })
       return

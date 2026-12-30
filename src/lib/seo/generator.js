@@ -537,6 +537,9 @@ function buildGeneratePrompt(keyword, userContent, research = '', targetQuery = 
   const dedupSection = intentAngle
     ? `\n## Differentiated search intent\nAn existing page targets "${canonicalKeyword}". This article must specifically address: ${intentAngle}. Keep that differentiated reader task in the title, introduction, headings and conclusion.\n`
     : ''
+  const hotNewsSection = !kind && /Topic headline:/i.test(userContent || '')
+    ? '\n## Breaking trend format\n- Lead with exactly what happened and why the reader should care, using the target search entity naturally in the first two sentences.\n- Separate confirmed facts from unknowns and clearly identify the relevant person, product, or model so ambiguous names are not conflated.\n- Prioritize new information, practical impact, and what readers should watch next. Avoid generic encyclopedia background unless it directly answers a likely follow-up question.\n- Do not speculate about future releases, prices, dates, or outcomes. End with the most useful verified takeaway and a relevant next step.\n'
+    : ''
   // 写作焦点：有搜索型短语就围绕它写；没有、但关键词是整句英文标题时只当话题，不许整句复读
   const focus = targetQuery || keyword
   const hasCJK = /[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/.test(focus)
@@ -576,7 +579,7 @@ function buildGeneratePrompt(keyword, userContent, research = '', targetQuery = 
     ? 'Every specific product/model name, version, parameter count, benchmark score, percentage, price, plan limit, release date, and quote must map to a claim in the Verified evidence pack. Never invent a new product name or combine facts from unrelated topics into one product.'
     : 'Every specific product/model name, version, parameter count, benchmark score, percentage, price, plan limit, release date, and quote must appear in the Source material or Web research above. Never invent a new product name or combine facts from unrelated topics into one product.'
 
-  return `You are a skilled tech writer. Write a clear, engaging, easy-to-understand article in ENGLISH about "${keyword}".${targetSection}${refreshSection}${dedupSection}${evidenceSection}${userMaterialSection}${researchSection}${intentSection}
+  return `You are a skilled tech writer. Write a clear, engaging, easy-to-understand article in ENGLISH about "${keyword}".${targetSection}${hotNewsSection}${refreshSection}${dedupSection}${evidenceSection}${userMaterialSection}${researchSection}${intentSection}
 
 ## Voice
 - Conversational and warm, like explaining to a smart friend over coffee — not a lecture.

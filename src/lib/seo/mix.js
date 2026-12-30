@@ -3,8 +3,15 @@
 // 新闻带来时效，长尾词带来搜索流量与更高广告单价，两者都要但不能被新闻挤掉。
 
 // 今天还能发几篇热点文章：按「今日已发布热点数」扣减，且不超过本次剩余篇数。
-export function dailyNewsQuota({ perDay = 1, doneToday = 0, remaining = 0 } = {}) {
-  return Math.max(0, Math.min(perDay - (doneToday || 0), remaining || 0))
+export function dailyNewsQuota({ perDay = 1, doneToday = 0, remaining = 0, hour } = {}) {
+  const windowPerDay = hour < 12 ? Math.min(perDay, 1) : perDay
+  return Math.max(0, Math.min(windowPerDay - (doneToday || 0), remaining || 0))
+}
+
+// 每天至少 3 次发布且允许 2 篇热点时，上午留 1 个位置给下午突发热点；热点不足仍由常青词补位。
+export function dailyWindowTarget({ dailyCount = 3, newsPerDay = 1, hour = 0, reserve = 1 } = {}) {
+  if (hour < 12 && dailyCount >= 3 && newsPerDay >= 2) return Math.max(1, dailyCount - reserve)
+  return dailyCount
 }
 
 // 生成队列：热点候选在前（受配额限制），存量 pending 关键词按原有顺序补位；同一条只进一次。
