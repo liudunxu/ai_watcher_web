@@ -284,6 +284,7 @@ let truncatedOpenRouter = false
 let lengthOpenRouter = false
 let deepseekEmptyOnce = false
 let deepseekEmptyLengthOnce = false
+let failMinimax = false
 const fallbackBodies = []
 const truncatedArticle = '# T\n\nIntro paragraph that stops mid sentence'
 const tavilyQueries = []
@@ -364,6 +365,9 @@ globalThis.fetch = async (input, init) => {
   if (url === 'https://api.minimax.io/v1/chat/completions') {
     minimaxKeys.push(new Headers(init?.headers).get('authorization')?.replace('Bearer ', ''))
     fallbackBodies.push(JSON.parse(init.body))
+    if (failMinimax) {
+      return Response.json({ error: { code: 429, message: 'MiniMax unavailable' } }, { status: 429 })
+    }
     return Response.json({
       id: 'chatcmpl-minimax', object: 'chat.completion', created: 0, model: 'DeepSeek-Flash',
       choices: [{ index: 0, message: { role: 'assistant', content: qualityArticle }, finish_reason: 'stop' }],
@@ -514,6 +518,14 @@ try {
   assert.deepEqual(minimaxKeys, ['test-minimax'])
   assert.equal(deepseekKeys.length, deepseekCallsBefore) // MiniMax 成功就不再调 DeepSeek
   assert.equal(getModelRunStats().ok['minimax/DeepSeek-Flash'], 1)
+
+  failMinimax = true
+  const minimaxCallsBeforeFailure = minimaxKeys.length
+  const deepseekCallsBeforeFailover = deepseekKeys.length
+  assert.equal(await generateSEOArticle('minimax unavailable failover'), qualityArticle)
+  assert.equal(minimaxKeys.length, minimaxCallsBeforeFailure + 1)
+  assert.equal(deepseekKeys.length, deepseekCallsBeforeFailover + 1) // MiniMax 不可用时才调用 DeepSeek
+  failMinimax = false
 
   // 函数剩余时间不足时免费尝试预算为 0：不再调 OpenRouter，直接走付费兜底，避免被平台强杀
   const freeCallsBefore = completionKeys.length
