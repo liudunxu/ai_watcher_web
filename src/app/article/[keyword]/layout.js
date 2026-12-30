@@ -18,7 +18,7 @@ export async function generateMetadata({ params }) {
   const description = article.description || 'A plain-English guide from AIWatcher'
   const canonicalUrl = `https://www.zkwatcher.top/article/${encodeURIComponent(articleId)}`
   const image = firstMarkdownImage(article.content)
-  // 存量薄碎片/未闭合占位符/伪引用页允许用户访问与传递链接权重（follow），但不进搜索索引（noindex）。
+  // 存量薄碎片、离题/过期文章、未闭合占位符、伪引用页允许用户访问与传递链接权重（follow），但不进搜索索引（noindex）。
   const indexable = isIndexableArticle(article)
 
   return {

@@ -1,9 +1,10 @@
 'use client'
 
 import { useState } from 'react'
+import { trackEvent } from '../lib/track'
 
 // 邮件订阅：把一次性 SEO 访客沉淀为回访流量（邮件发送需另配邮件服务，见 TODO）
-export default function SubscribeForm() {
+export default function SubscribeForm({ placement = 'footer' }) {
   const [email, setEmail] = useState('')
   const [status, setStatus] = useState('') // '' | loading | done | error
   const [message, setMessage] = useState('')
@@ -20,6 +21,12 @@ export default function SubscribeForm() {
       })
       const data = await res.json()
       if (data.success) {
+        trackEvent('newsletter_signup', {
+          category: 'engagement',
+          label: placement,
+          form_location: placement,
+          page_path: window.location.pathname,
+        })
         setStatus('done')
         setMessage('Thanks! You are on the list.')
         setEmail('')

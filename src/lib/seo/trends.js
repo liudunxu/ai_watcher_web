@@ -1,4 +1,4 @@
-import { AI_RELEVANCE_RE } from './intent.js'
+import { isAiRelatedText } from './intent.js'
 import { EXTERNAL_SOURCES } from './sources.js'
 
 // Trending-topic discovery for the ENGLISH AI site.
@@ -7,7 +7,7 @@ import { EXTERNAL_SOURCES } from './sources.js'
 // Chinese media hot lists (36kr / 财联社 / newsnow) 已退出热点池：整句中文标题多次原样进英文关键词库且偏离英文搜索需求。
 
 export function isRelevantTopic(title) {
-  return AI_RELEVANCE_RE.test(String(title || ''))
+  return isAiRelatedText(title)
 }
 
 /** 兼容旧自检的时间字段解析器；当前热点池已不再依赖 newsnow 热榜。 */

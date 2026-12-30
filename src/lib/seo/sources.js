@@ -1,5 +1,5 @@
 import { fetchTrendingAiRepos } from '../github.js'
-import { AI_RELEVANCE_RE, toSearchPhrase } from './intent.js'
+import { AI_RELEVANCE_RE, isAiRelatedText, toSearchPhrase } from './intent.js'
 import { isDirectHttpUrl, isGoodSearchKeyword } from './topics.js'
 
 const USER_AGENT = 'AIWatcher/1.0 (+https://www.zkwatcher.top)'
@@ -221,9 +221,9 @@ async function fetchGoogleTrendsTopics() {
     signal: AbortSignal.timeout(8000),
   })
   if (!res.ok) return []
-  // 泛热搜里非 AI 占绝大多数：标题或关联报道标题命中 AI 才保留（命中即真实搜索需求）
+  // 泛热搜里非 AI 占绝大多数：歧义名称（如 Sora）还需第二个 AI 技术上下文。
   return parseGoogleTrendsFeed(await res.text())
-    .filter(item => AI_RELEVANCE_RE.test(`${item.title} ${item.summary}`))
+    .filter(item => isAiRelatedText(`${item.title} ${item.summary}`))
     .map(item => ({ ...item, relevant: true }))
 }
 

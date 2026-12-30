@@ -205,7 +205,7 @@ export default async function ArticlePage({ params }) {
             <section className="mt-6 bg-white rounded-lg shadow-sm p-5">
               <h2 className="text-sm font-bold text-[#333] mb-1">Get new AI guides by email</h2>
               <p className="text-xs text-[#999] mb-3">Join the list and never miss a new plain-English guide.</p>
-              <SubscribeForm />
+              <SubscribeForm placement="article" />
             </section>
 
             {offer && (

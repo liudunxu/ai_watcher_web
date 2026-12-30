@@ -68,17 +68,18 @@ src/
 - API 持久化：`seo/telemetry.js` 用 Redis 保存模型评分快照（7 天 TTL）和账号冷却（按错误类型自动过期）；Supabase `api_call_logs` 保存脱敏调用记录，调度读取近 7 天历史。存储失败自动降级，不存密钥、提示词或正文；首次启用执行 `scripts/api-call-logs.sql` 并配置 `SUPABASE_SERVICE_ROLE_KEY`，未配置时仅 Redis 生效。
 - 多 Key：`OPENROUTER_API_KEY` 保留主 Key，可选 `OPENROUTER_API_KEYS` 配置额外已有 Key（逗号/空白分隔）；401/402、预算 403、OpenRouter 平台 429 自动换 Key并记录冷却，模型自身错误换模型；健康摘要 `accounts` 只暴露账号序号。
 - 搜索型选题与上下文还原：`lib/seo/topics.js` 保证入 `seo_keywords` 的 `keyword` 绝不为中文或垃圾词——真实趋势/模型/产品用真实英文搜索短语（此时 `targetQuery` 同它），英文新闻用通顺干净英文标题作 `keyword`、抽出的实体/版本词作 `targetQuery`（抽不出留空走整句话题模板，严禁删虚词拼病句）；中文标题抽不出带版本号实体直接丢弃。原始标题/来源/摘要通过 `lib/seo/context.js` 存 Redis `seo:kwctx:*`（14 天 TTL，免改表）；存量 `AI热点` pending 只有带上下文且未超 7 天才进热点队列，普通 pending 非英文/坏词直接跳过（摘要 `pendingUsable` 看真实可用余量）。热点严格按「当日已发布热点 + 本次热点」受 `SEO_NEWS_PER_DAY` 配额截断，不再从普通 pending 通道绕过。提示词关键词密度上限为 2–4 次（严禁 5–8 次堆砌）。Tavily 意图检索沿用 `TAVILY_API_KEY`。
-- 质量：首行 H1 标题 + 正文 600–900 词；低于 500 词视为偏短换模型重试。**截断（含正文任意位置没闭合的图片占位符）、低于 450 词（`SEO_MIN_PUBLISH_WORDS` 默认 450）、非英文正文（CJK>20）、带无链接 `[1]` 伪引用一律不发布**，关键词留 pending 重试；`thinContent` / `qualityRejected` 进摘要。生成前从 Tavily 拿到的检索摘要也传给评审作依据。
+- 质量：首行 H1 标题 + 正文 600–900 词；低于 500 词视为偏短换模型重试。**截断（含 `finish_reason=length`，即使文本恰好停在完整句子；含正文任意位置没闭合的图片占位符）、低于 450 词（`SEO_MIN_PUBLISH_WORDS` 默认 450）、非英文正文（CJK>20）、带无链接 `[1]` 伪引用一律不发布**，关键词留 pending 重试；`thinContent` / `qualityRejected` 进摘要。生成前从 Tavily 拿到的检索摘要也传给评审作依据。
+- 主题防线：`Sora / Runway / Cursor / Kling / Suno` 等歧义名称必须伴随第二个 AI 技术上下文，Google Trends 的 `relevant:true` 不再绕过消歧；生成前材料检查、评审 `topic_fit < 0.6`（code `off-topic`）与发布前正文检查三层拦截，离题关键词由 cron 标记 `skipped`，摘要单独看 `offTopic`。商业推荐标题仍用过去年份会被拒绝，提示词使用当前 UTC 年份。
 - 商业意图词（`commercialKind`：vs / pricing / review / list）走专用模板：vs 对比表、pricing 价格表、**review 单品评测模板**（优缺点+适合谁+结论，不再套 4–6 选项清单）、list 清单；额外检索官网一手来源（`keyword official`），**禁止编造价格/套餐/数字**。返佣位走 `offer` 标记。
 - 决策评审与发布管线：`seo/review.js` 评审标题、无来源具体数据风险、商业意图与返佣位（Decisions 失败/额度不足走 MiniMax/DeepSeek 兜底评审，不阻塞）。**`inventedRisk >= 0.8`（`pipeline.js` `MAX_INVENTED_RISK`）直接拦截发布（code `invented-claims`）**。配图前先完成评审与发布级校验以省生图额度；**同一 `keyword` 重生成复用原 `article_id`/`page_path`**，避免换 URL 产生 404。发布即推 IndexNow + sitemap + SSR。
 - 配图：按正文 `![alt](gen:N)` 占位符生成插画并上传 Supabase Storage 公开 bucket `article-images`（先执行 `scripts/article-images-bucket.sql`，上传需 `SUPABASE_SERVICE_ROLE_KEY`）。生图源顺序：Cloudflare Workers AI（`CF_ACCOUNT_ID`/`CF_API_TOKEN`，每日 1 万 Neurons 免费）→ MiniMax `image-01`（复用 `MINIMAX_API_KEY`，HTTP 200 但 `base_resp` 非 0 也算失败）→ picsum。MiniMax 返回的 CDN 图先下载再托管，**不热链外部图片**（模型写出的 Unsplash/Pexels 链接一律替换）。每个图位的去向与失败原因写进 cron 摘要 `images`（`generated` / `fallback` / `errors`，如 `minimax: Bucket not found` 或 `picsum: 未配置生图凭证`），全回落 picsum 时不用翻 Vercel 日志就能定位。
 - 社媒文案（X/Reddit/HN）只在 `/seo` 后台按需生成 + 一键复制，**人工发布，不自动发帖**（防封号）。公开文章页**禁止挂载**中文管理工具条（重新生成/社媒文案/公众号同步等），管理操作统一走受鉴权保护的后台。
-- 可观测性：`/api/health` 的 `lastCronSummary`（`dailyTotal` / `skipped` 原因 / `pendingTotal` 原始余量 / `pendingUsable` 可用常青余量 / `addedKeywords` Autocomplete 补词数 / `qualityRejected` 评审拦截数 / 模型表现），巡检不用翻 Vercel 日志。
+- 可观测性：`/api/health` 的 `lastCronSummary`（`dailyTotal` / `skipped` 原因 / `pendingTotal` 原始余量 / `pendingUsable` 可用常青余量 / `addedKeywords` Autocomplete 补词数 / `qualityRejected` 评审拦截数 / `offTopic` 离题拦截数 / 模型表现），巡检不用翻 Vercel 日志。
 
 ## 页面收录与 SEO 防线（改页面必守）
 - **根 `getMetadata()` 不得写死 `canonical`/`hreflang`/`robots`**（曾把 `/ai`、`/maic` 等一堆页 canonical 到首页，并与 404 输出两条冲突 robots）；子页在自身 `metadata.alternates.canonical` 声明自引用 canonical。
 - 文章不存在必须 `notFound()`（HTTP 404），禁止 200 +「Article not found」软 404；`getArticleById` 遇非 PGRST116 数据库故障抛错走 500，不把 DB 抖动伪装成 404。
-- 存量文章收录统一由 `lib/articleQuality.js` 的 `isIndexableArticle` 判定（正文 <300 词、残留/未闭合 `gen:` 占位符、中文标题/正文 CJK>40、无链接 `[1]` 伪引用 -> `noindex, follow` 并移出 sitemap/RSS/首页与相关文章内链）。`/articles` 为全量可收录文章归档，新增文章/页面同步 `/nav`、首页、页头页脚、`RelatedTools`、`sitemap`。
+- 存量文章收录统一由 `lib/articleQuality.js` 的 `isIndexableArticle` 判定（正文 <300 词、残留/未闭合 `gen:` 占位符、中文标题/正文 CJK>40、非 AI 主题、商业推荐标题使用过去年份、无链接 `[1]` 伪引用 -> `noindex, follow` 并移出 sitemap/RSS/首页与相关文章内链）。`/articles` 为全量可收录文章归档，新增文章/页面同步 `/nav`、首页、页头页脚、`RelatedTools`、`sitemap`。
 - sitemap 静态页不写 `lastModified`（禁止每次请求填 `now`）；只有真实文章 `generated_at` 进 `lastmod`。`hk-predict`/`us-predict` 与主预测页表单高度重复，已设 `noindex, follow` 并移出 sitemap。
 - 结构化数据禁止假评分/假 `sameAs`：logo 用真实存在的 `/logo.png`，`JsonLd` 转义 `<`；财经页保留英文「not investment advice」免责声明。
 - **pSEO 与 FAQ 规范**：`/tools`、`/compare`、`/alternatives` 及其 `[slug]` 动态页统一由 `lib/toolsData.js` 供数并走 SSG（`generateStaticParams` + `dynamicParams = false` + `revalidate = 86400`，不进 DB）；改工具名/价格/组合改这一份数据并同步自检。**任何 `FAQSchema` / `FAQPage` JSON-LD 的问题与答案必须在页面上可见渲染**（目录页和工具/对比页共用同一份 `faqs` 数据源；禁止只输出不可见 FAQ JSON-LD），禁止伪造 `aggregateRating` 或硬编码不存在的 `og-image.png`。
@@ -95,7 +96,7 @@ src/
 
 ## 变现（详见 MONETIZATION.md）
 - 返佣链接：`lib/offers.js`（`AMAZON_TAG` / `TOOL_AFFILIATE` 工具覆盖表，改一处全站生效）
-- 广告位：`lib/monetization.js`（AdSense）；埋点：`lib/track.js`（GA4 `affiliate_click` / `lead_open`）
+- 广告位：`lib/monetization.js`（AdSense）；埋点：`lib/track.js`（GA4 `affiliate_click` / `lead_open` / `newsletter_signup`；订阅事件带 `form_location=footer/article`）
 - 周报邮件：`lib/newsletter.js`（Resend）
 - 已停用：`lib/baidu-slots.js`、`lib/lead.js`（中文时代渠道，保留不投入）
 

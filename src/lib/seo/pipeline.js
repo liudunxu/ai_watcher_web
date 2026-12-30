@@ -2,7 +2,8 @@ import { generateSEOArticle, extractMetadata, rejectArticleReason } from './gene
 import { applyArticleImages } from './images.js'
 import { applyReview, parseTitleCandidates, reviewArticle } from './review.js'
 import { ensureLeadingH1, resolveArticleTitle } from '../articleTitle.js'
-import { containsCjk } from './intent.js'
+import { containsCjk, isAiRelatedText } from './intent.js'
+import { hasStaleCommercialYear } from '../articleQuality.js'
 import { pingIndexNow } from '../indexnow.js'
 import { supabase } from '../supabase.js'
 import { revalidatePath, revalidateTag } from 'next/cache.js'
@@ -12,6 +13,7 @@ const TABLE_ARTICLES = 'seo_articles'
 
 // 评审认为「无来源具体数据」概率达到该阈值即拦截发布（仍留关键词，热点垃圾选题由 cron 标记 skipped）。
 export const MAX_INVENTED_RISK = 0.8
+export const MIN_TOPIC_FIT = 0.6
 
 function makeError(message, code) {
   const error = new Error(message)
@@ -30,6 +32,10 @@ export function resolveArticleIdentity(existing, fallbackId) {
 
 export function isHighInventedRisk(review) {
   return Boolean(!review?.skipped && typeof review?.inventedRisk === 'number' && review.inventedRisk >= MAX_INVENTED_RISK)
+}
+
+export function isLowTopicFit(review) {
+  return Boolean(!review?.skipped && typeof review?.topicFit === 'number' && review.topicFit < MIN_TOPIC_FIT)
 }
 
 async function findExistingArticle(effectiveKeyword) {
@@ -59,6 +65,9 @@ export async function generateAndSaveArticle({ keyword, userContent, targetQuery
   if (!effectiveKeyword) {
     throw makeError('关键词或内容不能为空')
   }
+  if (userContent && !isAiRelatedText(`${effectiveKeyword} ${targetQuery || ''} ${userContent}`)) {
+    throw makeError('趋势材料与 AI 主题无关，不予发布', 'off-topic')
+  }
 
   const existing = await findExistingArticle(effectiveKeyword)
   const { articleId, pagePath: articlePath } = resolveArticleIdentity(existing, generateShortId())
@@ -74,13 +83,18 @@ export async function generateAndSaveArticle({ keyword, userContent, targetQuery
   if (isHighInventedRisk(review)) {
     throw makeError(`无来源具体数据风险过高（invented_risk=${review.inventedRisk}），不予发布`, 'invented-claims')
   }
+  if (isLowTopicFit(review)) {
+    throw makeError(`文章与 AI 主题相关性不足（topic_fit=${review.topicFit}），不予发布`, 'off-topic')
+  }
 
   const fixedContent = applyReview(withoutTitles, review)
   const metadata = await extractMetadata(fixedContent, effectiveKeyword, userContent)
   const finalText = ensureLeadingH1(fixedContent, metadata.title, effectiveKeyword)
   if (containsCjk(metadata.title)) throw makeError('标题包含非英文字符', 'quality-rejected')
+  if (hasStaleCommercialYear(metadata.title)) throw makeError('标题仍使用已过期的推荐年份', 'quality-rejected')
   const rejectReason = rejectArticleReason(finalText)
   if (rejectReason) throw makeError(`文章内容不可发布（${rejectReason}）`, 'thin-content')
+  if (!isAiRelatedText(finalText)) throw makeError('正文与 AI 主题无关，不予发布', 'off-topic')
 
   const imageStats = { generated: 0, fallback: 0, errors: [] }
   const illustrated = await applyArticleImages(finalText, {

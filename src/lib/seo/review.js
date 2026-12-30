@@ -36,6 +36,14 @@ export function buildReviewQuestions({ titles, keyword }) {
         false: 'Every specific claim is either supported by the source material or clearly hedged.',
       },
     },
+    topic_fit: {
+      type: 'noul',
+      instructions: 'True if the article is substantively about artificial intelligence, AI models or tools, AI software development, or the AI industry. An ambiguous name such as Sora alone is insufficient when the article is actually about wrestling, sports, medicine, entertainment, or another unrelated topic.',
+      criteria: {
+        true: 'The article directly serves readers interested in AI and remains on that topic throughout.',
+        false: 'The article is primarily about a non-AI topic, even if a person, product, or unrelated term shares a name with an AI product.',
+      },
+    },
     offer_fit: {
       type: 'choice',
       instructions: 'Which monetization placement best fits this article?',
@@ -79,6 +87,10 @@ export function parseReviewAnswers(answers, { titles = [] } = {}) {
   const invented = answers.invented_claims
   if (invented?.type === 'noul' && typeof invented.noul === 'number') {
     result.inventedRisk = Number(invented.noul.toFixed(3))
+  }
+  const topicFit = answers.topic_fit
+  if (topicFit?.type === 'noul' && typeof topicFit.noul === 'number') {
+    result.topicFit = Number(topicFit.noul.toFixed(3))
   }
   const offer = answers.offer_fit
   if (offer?.type === 'choice' && OFFER_KEYS.includes(offer.choice)) result.offer = offer.choice
@@ -148,6 +160,7 @@ Return STRICT JSON only, no markdown fences, no commentary:
 {
   "title_index": <integer, 1-based index of the best candidate title, or 0 if none is listed>,
   "invented_risk": <0-1, how likely the article states specific numbers, prices, benchmarks, dates or quotes that the source material does not support>,
+  "topic_fit": <0-1, how clearly the article is substantively about AI, AI models/tools, AI software development, or the AI industry; use 0 for unrelated topics such as wrestling or medicine even when a name coincides with an AI product>,
   "offer": "<one of: cloud-gpu (GPU/hosting), ai-tool-referral (a specific AI tool the reader would try), ai-book (beginner AI book), llm-book (deep learning / LLM book), prompt-book (prompt engineering book), none>",
   "commercial_intent": <0-1, 0 = just wants to understand, 0.5 = comparing options, 1 = ready to buy or sign up>
 }`
@@ -163,6 +176,7 @@ Return STRICT JSON only, no markdown fences, no commentary:
     const index = Number(json.title_index) - 1
     if (Number.isInteger(index) && candidates[index]) review.title = candidates[index]
     if (json.invented_risk !== undefined) review.inventedRisk = clamp01(json.invented_risk)
+    if (json.topic_fit !== undefined) review.topicFit = clamp01(json.topic_fit)
     if (OFFER_KEYS.includes(json.offer) && json.offer !== 'none') review.offer = json.offer
     if (json.commercial_intent !== undefined) review.commercialIntent = clamp01(json.commercial_intent)
     return Object.keys(review).length ? { model: result.statKey, ...review } : null

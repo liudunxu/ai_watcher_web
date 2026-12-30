@@ -16,6 +16,18 @@ const ENTITIES = [
 // 中英文 AI 实体与通用术语：热点标题初筛、搜索联想词过滤共用同一份正则，避免两处标准漂移。
 export const AI_RELEVANCE_RE = /\bAI\b|artificial intelligence|\bLLM\b|\bRAG\b|GPT|ChatGPT|Claude|Gemini|DeepSeek|Llama|Copilot|\bagent(s|ic)?\b|chatbot|machine learning|neural|world model|\bGPU(s)?\b|Nvidia|OpenAI|Anthropic|Midjourney|Sora\b|Runway|ElevenLabs|Perplexity|Cursor\b|Windsurf|Qwen|Mistral|Grok\b|xAI\b|Hugging Face|\bollama\b|\bvLLM\b|ComfyUI|Stable Diffusion|Kling|Suno\b|robot|autonomous|self-driving|人工智能|大模型|世界模型|智能体|聊天机器人|机器学习|神经网络|具身智能|机器人|自动驾驶|算力|英伟达|混元|通义|千问|文心|豆包|3D生成/i
 
+// 这些名称单独出现时可能是人物、体育、音乐或其他产品。趋势选题必须有第二个技术上下文，
+// 避免 "Sora Ayame 摔跤受伤" 仅因名字命中 OpenAI Sora 就进入 AI 文章队列。
+const AMBIGUOUS_AI_RE = /\b(?:Sora|Runway|Cursor|Kling|Suno)\b/i
+const AMBIGUOUS_AI_GLOBAL_RE = /\b(?:Sora|Runway|Cursor|Kling|Suno)\b/gi
+const AI_PRODUCT_CONTEXT_RE = /text[ -]to[ -](?:video|image|music)|video (?:generation|model)|music generation|image generation|generative (?:AI|video|music)|(?:code|coding) (?:editor|assistant)|\bGen-\d+\b/i
+
+export function isAiRelatedText(value) {
+  const text = String(value || '')
+  if (!AMBIGUOUS_AI_RE.test(text)) return AI_RELEVANCE_RE.test(text)
+  return AI_RELEVANCE_RE.test(text.replace(AMBIGUOUS_AI_GLOBAL_RE, ' ')) || AI_PRODUCT_CONTEXT_RE.test(text)
+}
+
 export const CJK_RE = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/
 
 export function containsCjk(text) {

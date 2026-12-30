@@ -362,8 +362,10 @@ async function callOpenRouter(prompt, maxTokens, { minWords = 0, budgetMs = CALL
         const text = choice?.message?.content
         if (text) {
           const words = countWords(text)
-          // 文章生成才做发布级校验：截断或碎片级输出按失败记，绝不进「取最长」兜底
-          const reject = minWords > 0 ? rejectArticleReason(text, { minPublishWords }) : null
+          // finish_reason=length 即使碰巧停在完整句子也算截断；文章生成再做正文级发布校验。
+          const reject = choice?.finish_reason === 'length'
+            ? 'truncated (finish_reason=length)'
+            : minWords > 0 ? rejectArticleReason(text, { minPublishWords }) : null
           const isShort = !reject && minWords > 0 && words < minWords
           const qualityScore = minWords > 0 && !reject ? scoreArticleQuality(text) : 0
           // 遥测尽力而为，不在生成循环里等待：Redis/Supabase 没有超时，一慢就会把免费尝试预算拖爆
@@ -565,6 +567,7 @@ function buildGeneratePrompt(keyword, userContent, research = '', targetQuery = 
 ## Title (mandatory)
 - The VERY FIRST line of your output must be the article title as an H1: "# Your Title". Nothing before it — no preamble, no blank line, no image.
 - Write a real headline, never the bare keyword: 45-65 characters, Title Case, ${titleKeywordRule}, no surrounding quotes, no trailing period, no bold or other markdown inside the title.
+- If a current recommendations title includes a year, use ${new Date().getUTCFullYear()}; never use an earlier year for current tools, pricing, reviews, or alternatives.
 - Good: "# Best Free AI Tools You Can Start Using Today". Bad: "# best free ai tools".
 
 ## Structure

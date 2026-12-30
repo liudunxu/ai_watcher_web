@@ -7,7 +7,7 @@
 > - 返佣链接：`src/lib/offers.js`（含 `AMAZON_TAG`、`TOOL_AFFILIATE` 工具覆盖表——键可填 `lib/toolsData.js` 里的工具 `name` 或 `slug`；所有工具卡片和 `/tools/[slug]` 详情页 CTA 经 `getToolOutbound` 自动换链并加 `rel="sponsored"`）
 > - 工具落地页（已上线）：`/tools` 81 个工具详情页、`/compare` 40 组两两对比页、`/alternatives` 81 个替代品页——首屏均带官网/返佣 CTA 和 pricing/pros-cons，是承接 `review` / `vs` / `alternatives` 商业词的核心页面。
 > - 广告位：`src/lib/monetization.js`（AdSense，4 个单元已启用：目录页中部 `feed`、工具/对比页中部 `article`、文章页正文中部 `article` + 桌面右侧 `sidebar` + 底部 `banner`）
-> - 埋点：`src/lib/track.js`（GA4 `affiliate_click` / `lead_open`，加上全站 `OutboundTracker` 的 `outbound_click`——去 GA4 看哪个工具被点最多，优先去 Impact / PartnerStack 申那家返佣）
+> - 埋点：`src/lib/track.js`（GA4 `affiliate_click` / `lead_open` / `newsletter_signup`，加上全站 `OutboundTracker` 的 `outbound_click`——去 GA4 看哪个工具被点最多，优先去 Impact / PartnerStack 申那家返佣；订阅事件用 `form_location` 区分 footer/article）
 
 ---
 

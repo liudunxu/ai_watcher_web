@@ -1,6 +1,6 @@
 /**
  * 转化埋点。GA4 + 百度统计双写，缺哪个用哪个。
- * 目前全站只有页面浏览，没有任何事件 —— 联盟点击、CTA 点击全部无法衡量。
+ * 联盟点击、外链点击与邮件订阅共用此入口，未配置的平台自动跳过。
  */
 export function trackEvent(name, params = {}) {
   if (typeof window === 'undefined') return

@@ -1,4 +1,4 @@
-import { AI_RELEVANCE_RE, containsCjk, toSearchPhrase } from './intent.js'
+import { AI_RELEVANCE_RE, containsCjk, isAiRelatedText, toSearchPhrase } from './intent.js'
 
 // 搜索「no filter / uncensored」类词容易带来低质流量与合规风险；login/导航词意图是去官网；
 // reddit 词用户只想看论坛帖；特定低 CPC 地区修饰词不符合英文全球站目标。
@@ -60,7 +60,8 @@ export function isDirectHttpUrl(value) {
 export function buildNewsCandidate(topic) {
   const headline = String(topic?.title || '').replace(/\s+/g, ' ').trim()
   if (headline.length < 6 || headline.length > 200) return null
-  const isAiRelated = topic.relevant || AI_RELEVANCE_RE.test(`${headline} ${topic.summary || ''}`)
+  const trustedAiSource = topic.relevant && ['model', 'product', 'repo'].includes(topic.kind)
+  const isAiRelated = trustedAiSource || isAiRelatedText(`${headline} ${topic.summary || ''}`)
   if (!isAiRelated) return null
   const explicitQuery = String(topic.searchQuery || '').replace(/\s+/g, ' ').trim()
   const requireAi = !['model', 'product', 'repo'].includes(topic.kind)
@@ -149,7 +150,8 @@ export function partitionPendingRows(rows = [], { contexts = new Map(), now = Da
     if (row.category === 'AI热点') {
       const ctx = contexts.get(keyword)
       const age = row.created_at ? now - Date.parse(row.created_at) : 0
-      if (!ctx || !ctx.headline || keyword.length > 120 || containsCjk(keyword) || age > NEWS_MAX_AGE_MS) {
+      if (!ctx || !ctx.headline || keyword.length > 120 || containsCjk(keyword) || age > NEWS_MAX_AGE_MS
+        || !isAiRelatedText(`${ctx.headline} ${ctx.summary || ''} ${ctx.targetQuery || ''}`)) {
         skipped++
         return
       }

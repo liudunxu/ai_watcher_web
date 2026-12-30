@@ -216,6 +216,11 @@ assert.equal(isRelevantTopic('字节Seed3D 3.0上线：AI 3D生成再提速'), t
 assert.equal(isRelevantTopic('Alibaba unveils a new world model'), true)
 assert.equal(isRelevantTopic('斥资6亿元 阿里在杭州拿下5幅地'), false)
 assert.equal(isRelevantTopic('Global stock markets close higher'), false)
+assert.equal(isRelevantTopic('Sora Ayame needs surgery after a wrestling injury'), false)
+assert.equal(isRelevantTopic('Sora Ayame fractured eye socket Monthly Puroresu'), false)
+assert.equal(isRelevantTopic('OpenAI Sora adds a new video generation model'), true)
+assert.equal(isRelevantTopic('Sora text-to-video model gets an update'), true)
+assert.equal(isRelevantTopic('Cursor code editor adds an AI coding assistant'), true)
 
 // 6) 免费内容 API：解析 HN / arXiv / GDELT / GitHub，过滤非法研究链接
 const { parseArxivFeed, normalizeHackerNews, normalizeGdelt, parseGdeltDate } =
@@ -276,6 +281,7 @@ const deepseekKeys = []
 const minimaxKeys = []
 let failOpenRouter = false
 let truncatedOpenRouter = false
+let lengthOpenRouter = false
 let deepseekEmptyOnce = false
 let deepseekEmptyLengthOnce = false
 const fallbackBodies = []
@@ -302,6 +308,12 @@ globalThis.fetch = async (input, init) => {
     const key = new Headers(init?.headers).get('authorization')?.replace('Bearer ', '')
     completionKeys.push(key)
     completionPrompt = JSON.parse(init.body).messages[0].content
+    if (lengthOpenRouter) {
+      return Response.json({
+        id: 'chatcmpl-length', object: 'chat.completion', created: 0, model: 'qwen/qwen-72b',
+        choices: [{ index: 0, message: { role: 'assistant', content: qualityArticle }, finish_reason: 'length' }],
+      })
+    }
     if (truncatedOpenRouter) {
       // 模拟模型写到一半就断（半句结尾、无 titles 行）
       return Response.json({
@@ -342,7 +354,7 @@ globalThis.fetch = async (input, init) => {
         hnTitle: 'DeepSeek HN title',
       })
     } else if (promptText.includes('invented_risk')) {
-      content = JSON.stringify({ title_index: 2, invented_risk: 0.2, offer: 'ai-tool-referral', commercial_intent: 0.6 })
+      content = JSON.stringify({ title_index: 2, invented_risk: 0.2, topic_fit: 0.95, offer: 'ai-tool-referral', commercial_intent: 0.6 })
     }
     return Response.json({
       id: 'chatcmpl-deepseek', object: 'chat.completion', created: 0, model: 'deepseek-flash',
@@ -383,6 +395,7 @@ try {
   assert.ok(completionPrompt.includes('Never write bare numeric citations'))
   // 配图：提示词只教占位符，不再让模型编造真实图片 URL
   assert.ok(completionPrompt.includes('(gen:1)'))
+  assert.ok(completionPrompt.includes(`use ${new Date().getUTCFullYear()}`))
   assert.ok(completionPrompt.includes('<!-- titles: First | Second | Third -->'))
   assert.ok(!completionPrompt.includes('Unsplash'))
   // 时间去向计时：3 次生成 = 第 1 次主 Key 402 换 Key（2 次尝试）+ 后两次各 1 次，摘要里不能是 0
@@ -436,6 +449,16 @@ try {
   assert.equal(getModelRunStats().ok['deepseek/deepseek-flash'], 1)
   failOpenRouter = false
 
+  // 免费模型截断（包括 finish_reason=length 但文本表面完整）必须进入付费兜底，不能发布或直接损失一篇
+  truncatedOpenRouter = true
+  assert.equal(await generateSEOArticle('truncated with paid fallback'), qualityArticle)
+  truncatedOpenRouter = false
+  lengthOpenRouter = true
+  assert.equal(await generateSEOArticle('length flagged with paid fallback'), qualityArticle)
+  lengthOpenRouter = false
+  assert.ok(getModelRunStats().truncated['qwen/qwen-72b'] >= 2)
+  assert.ok(getModelRunStats().ok['deepseek/deepseek-flash'] >= 3)
+
   // 社媒文案：免费模型全 429 时同样走 DeepSeek，不再退回模板
   const { generateSocialCopy } = await import('../src/lib/seo/generator.js')
   failOpenRouter = true
@@ -458,6 +481,7 @@ try {
   assert.equal(review.title, 'Alt One')
   assert.equal(review.offer, 'ai-tool-referral')
   assert.equal(review.inventedRisk, 0.2)
+  assert.equal(review.topicFit, 0.95)
   assert.equal(review.commercialIntent, 0.6)
 
   // DeepSeek 偶发空内容：整链重试一轮后拿到正文，而不是直接判失败
@@ -592,6 +616,16 @@ const trendQueryCandidate = buildNewsCandidate({
   title: 'chatgpt prompts', searchQuery: 'chatgpt prompts', kind: 'search-trend', relevant: true,
 })
 assert.equal(trendQueryCandidate.keyword, 'chatgpt prompts')
+const ambiguousTrend = {
+  title: 'sora ayame', searchQuery: 'sora ayame', kind: 'search-trend', relevant: true,
+  summary: 'Sora Ayame Needs Surgery for a Fractured Eye Socket | Monthly Puroresu wrestling update',
+}
+assert.equal(buildNewsCandidate(ambiguousTrend), null)
+assert.ok(buildNewsCandidate({
+  ...ambiguousTrend,
+  title: 'sora video', searchQuery: 'sora video',
+  summary: 'OpenAI Sora video generation model launches a new creative workflow',
+}))
 const hfModelCandidate = buildNewsCandidate({
   title: 'Qwen4-35B-A3B — text generation model', searchQuery: 'Qwen4 35B A3B', kind: 'model', relevant: true,
 })
@@ -637,11 +671,13 @@ const nowTs = Date.parse('2026-12-25T08:00:00Z')
 const fakeCtxMap = new Map([
   ['DeepSeek V4.1 release', { keyword: 'DeepSeek V4.1 release', targetQuery: 'DeepSeek V4.1 release', headline: 'DeepSeek V4.1 released', url: 'https://example.com/dsv4' }],
   ['Old hot keyword', { keyword: 'Old hot keyword', targetQuery: 'Old hot keyword', headline: 'Old hot headline' }],
+  ['Sora', { keyword: 'Sora', targetQuery: 'Sora', headline: 'Sora Ayame needs surgery after a wrestling injury', summary: 'Monthly Puroresu wrestling news' }],
 ])
 const partitioned = partitionPendingRows([
   { keyword: '我国 2027 年度新职业征集启动', category: 'AI热点', created_at: '2026-12-25T00:00:00Z' },
   { keyword: 'Raw headline without context', category: 'AI热点', created_at: '2026-12-25T00:00:00Z' },
   { keyword: 'Old hot keyword', category: 'AI热点', created_at: '2026-12-10T00:00:00Z' },
+  { keyword: 'Sora', category: 'AI热点', created_at: '2026-12-25T00:00:00Z' },
   { keyword: 'DeepSeek V4.1 release', category: 'AI热点', created_at: '2026-12-25T00:00:00Z' },
   { keyword: 'DeepSeek V4.1', category: 'AI搜索意图' },
   { keyword: 'Cursor pricing', category: 'AI搜索意图' },
@@ -649,7 +685,7 @@ const partitioned = partitionPendingRows([
 ], { contexts: fakeCtxMap, now: nowTs })
 assert.deepEqual(partitioned.hot.map(h => h.keyword), ['DeepSeek V4.1 release'])
 assert.ok(partitioned.hot[0].userContent.includes('Direct source URL: https://example.com/dsv4'))
-assert.equal(partitioned.skipped, 3) // 中文 + 无上下文热点 + 超 7 天旧热点
+assert.equal(partitioned.skipped, 4) // 中文 + 无上下文热点 + 超 7 天旧热点 + 歧义名称对应的非 AI 摔跤新闻
 assert.deepEqual(partitioned.evergreen.map(e => e.keyword), ['Cursor pricing', 'how to use ChatGPT', 'DeepSeek V4.1'])
 
 const { saveKeywordContexts, loadKeywordContexts } = await import('../src/lib/seo/context.js')
@@ -664,12 +700,22 @@ const loadedCtx = await loadKeywordContexts(['GPT-5.2 test query', 'missing key'
 assert.equal(loadedCtx.get('GPT-5.2 test query').headline, 'Headline')
 assert.equal(loadedCtx.has('missing key'), false)
 
-const { isIndexableArticle, articleQualityIssues } = await import('../src/lib/articleQuality.js')
-const goodIndexArticle = { title: 'A Good English Guide', content: `# A Good English Guide\n\n${'Useful English sentence here for readers. '.repeat(90)}` }
+const { isIndexableArticle, articleQualityIssues, hasStaleCommercialYear } = await import('../src/lib/articleQuality.js')
+const goodIndexArticle = { title: 'A Good AI Guide', content: `# A Good AI Guide\n\n${'Useful AI guidance here for readers. '.repeat(90)}` }
 assert.equal(isIndexableArticle(goodIndexArticle), true)
 assert.equal(isIndexableArticle({ title: 'Broken', content: '# Broken\n\nOnly fifty words here. ![alt](gen:1' }), false)
 assert.equal(isIndexableArticle({ title: 'Fake citations', content: `# T\n\n${'Word '.repeat(500)} See [1] for proof.` }), false)
 assert.ok(articleQualityIssues({ title: '中文标题', content: goodIndexArticle.content }).includes('non-english'))
+const offTopicArticle = {
+  title: 'Sora Ayame Needs Surgery for a Fractured Eye Socket',
+  content: '# Sora Ayame Needs Surgery\n\n![AI-generated illustration](https://cdn.example.com/sora.jpg)\n\n'
+    + 'The wrestler suffered an injury during a match and now needs surgery. '.repeat(60),
+}
+assert.ok(articleQualityIssues(offTopicArticle).includes('off-topic'))
+assert.equal(hasStaleCommercialYear('Best Free AI Tools in 2025', new Date('2026-12-30T00:00:00Z')), true)
+assert.equal(hasStaleCommercialYear('Best Free AI Tools in 2026', new Date('2026-12-30T00:00:00Z')), false)
+assert.equal(hasStaleCommercialYear('AI Developments of 2025', new Date('2026-12-30T00:00:00Z')), false)
+assert.ok(articleQualityIssues({ ...goodIndexArticle, title: 'Best Free AI Tools in 2025' }, { now: new Date('2026-12-30T00:00:00Z') }).includes('stale-year'))
 assert.ok(!renderArticleHtml('# T\n\n![x](gen:1').includes('gen:'))
 
 const { firstMarkdownImage } = await import('../src/lib/article.js')
@@ -693,10 +739,13 @@ assert.equal(rootMeta.alternates, undefined) // 根 metadata 写死 canonical �
 assert.equal(rootMeta.robots, undefined)
 assert.equal(rootMeta.openGraph.url, undefined)
 
-const { resolveArticleIdentity, isHighInventedRisk } = await import('../src/lib/seo/pipeline.js')
+const { resolveArticleIdentity, isHighInventedRisk, isLowTopicFit } = await import('../src/lib/seo/pipeline.js')
 assert.equal(isHighInventedRisk({ inventedRisk: 0.85 }), true)
 assert.equal(isHighInventedRisk({ inventedRisk: 0.3 }), false)
 assert.equal(isHighInventedRisk({ skipped: 'time-budget', inventedRisk: 0.9 }), false)
+assert.equal(isLowTopicFit({ topicFit: 0.2 }), true)
+assert.equal(isLowTopicFit({ topicFit: 0.8 }), false)
+assert.equal(isLowTopicFit({ skipped: 'time-budget', topicFit: 0.1 }), false)
 assert.deepEqual(resolveArticleIdentity({ article_id: 'old123', page_path: '/article/old123' }, 'new999'), { articleId: 'old123', pagePath: '/article/old123' })
 assert.deepEqual(resolveArticleIdentity(null, 'new999'), { articleId: 'new999', pagePath: '/article/new999' })
 
@@ -938,14 +987,16 @@ assert.deepEqual(parsedTitles.titles, ['Original Title', 'Better Title', 'Third 
 assert.ok(!parsedTitles.content.includes('<!--'))
 const reviewQuestions = buildReviewQuestions({ titles: parsedTitles.titles, keyword: 'AI tools' })
 assert.equal(reviewQuestions.title_pick.type, 'choice')
+assert.equal(reviewQuestions.topic_fit.type, 'noul')
 assert.ok(Array.isArray(reviewQuestions.commercial_intent.criteria))
 const parsedReview = parseReviewAnswers({
   title_pick: { type: 'choice', choice: 't2' },
   invented_claims: { type: 'noul', noul: 0.12345 },
+  topic_fit: { type: 'noul', noul: 0.98765 },
   offer_fit: { type: 'choice', choice: 'ai-book' },
   commercial_intent: { type: 'score', score: 1.234 },
 }, { titles: parsedTitles.titles })
-assert.deepEqual(parsedReview, { title: 'Better Title', inventedRisk: 0.123, offer: 'ai-book', commercialIntent: 1.23 })
+assert.deepEqual(parsedReview, { title: 'Better Title', inventedRisk: 0.123, topicFit: 0.988, offer: 'ai-book', commercialIntent: 1.23 })
 const reviewedContent = applyReview('# Original Title\n\nBody.\n<!-- offer: prompt-book -->', parsedReview)
 assert.ok(reviewedContent.startsWith('# Better Title'))
 assert.ok(reviewedContent.includes('<!-- offer: ai-book -->'))
@@ -968,6 +1019,7 @@ const reviewed = await reviewArticle({
     return Response.json({ answers: {
       title_pick: { type: 'choice', choice: 't2' },
       invented_claims: { type: 'noul', noul: 0.1 },
+      topic_fit: { type: 'noul', noul: 0.95 },
       offer_fit: { type: 'choice', choice: 'none' },
       commercial_intent: { type: 'score', score: 1 },
     } })
@@ -975,6 +1027,7 @@ const reviewed = await reviewArticle({
 })
 assert.equal(reviewCalls, 1)
 assert.equal(reviewed.title, 'Better Title')
+assert.equal(reviewed.topicFit, 0.95)
 assert.equal(reviewed.offer, 'none')
 const quotaSkipped = await reviewArticle({ keyword: 'AI tools', content: '# Title\n\nBody' }, {
   env: { OPENROUTER_API_KEY: 'test-key' },

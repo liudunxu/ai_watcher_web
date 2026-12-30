@@ -271,6 +271,13 @@ export async function GET(request) {
         consecutiveFailures = 0
       } catch (e) {
         console.error('[SEO Cron] 生成失败:', row.keyword, e?.message)
+        if (e?.code === 'off-topic') {
+          const { error: skipError } = await supabase
+            .from('seo_keywords')
+            .update({ status: 'skipped', updated_at: new Date().toISOString() })
+            .eq('keyword', row.keyword)
+          if (skipError) console.error('[SEO Cron] 离题关键词标记 skipped 失败:', skipError.message)
+        }
         results.push({ success: false, keyword: row.keyword, error: e?.message, code: e?.code })
         // 失败篇目同样计入耗时估算：只按成功篇目估算会偏小，护栏会在剩余时间不够时再放行一篇，函数被强杀
         durations.push(Date.now() - t0)
@@ -320,7 +327,8 @@ export async function GET(request) {
       durationMs: Date.now() - startedAt,
       // 内容不可发布（截断/碎片）的篇数：关键词仍是 pending，下一档 cron 会重试
       thinContent: results.filter(r => r.code === 'thin-content').length,
-      qualityRejected: results.filter(r => r.code === 'quality-rejected' || r.code === 'invented-claims').length,
+      qualityRejected: results.filter(r => ['quality-rejected', 'invented-claims', 'off-topic'].includes(r.code)).length,
+      offTopic: results.filter(r => r.code === 'off-topic').length,
       images,
       results: results.map(r => ({
         keyword: r.keyword,
